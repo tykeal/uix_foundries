@@ -1,0 +1,202 @@
+<!--
+SPDX-FileCopyrightText: 2026 Andrew Grimberg <tykeal@bardicgrove.org>
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# UIX Foundries
+
+Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) foundries for Home Assistant vacation rental and hospitality dashboards. Requires **UIX >= 9.2.0** (for `mold: strategy` and the `entities` spark).
+
+## Setup and Registration
+
+1. Copy or mount the `uix_foundries/*.yaml` files into your Home Assistant configuration directory (for example, `/config/uix_foundries/`).
+2. In Home Assistant, open **Settings → Devices & Services → UI eXtension → Configure → Manage foundry files**.
+3. Register both `guest_management.yaml` and `rental_dashboard.yaml`. Register `guest_management.yaml` alongside `rental_dashboard.yaml` because `rental_dashboard.yaml` builds on the macros, cards, and badges defined in `guest_management.yaml`.
+
+## Requirements
+
+### Integrations
+
+- **Rental Control** — provides `check_in`, `event_0`, `event_1`, and `calendar` entities
+- **Keymaster** — provides lock slot PIN (`text.*`) and sync status (`sensor.*_sync_status`) entities
+- **Battery Notes** *(optional)* — enables the low battery card on the property overview
+
+### Custom Cards and Extensions
+
+- `custom:mushroom-template-card`
+- `custom:mushroom-template-badge`
+- `custom:battery-state-card`
+- `custom:horizon-card`
+- `custom:clock-weather-card`
+- `custom:atomic-calendar-revive` *(optional, used when `show_calendar` is `true`)*
+- `browser_mod` *(used for the Keymaster PIN popup)*
+
+## Foundries Overview
+
+### `uix_foundries/guest_management.yaml`
+
+| Foundry | Mold | Purpose |
+| --- | --- | --- |
+| `macro_manager` | — | Shared Jinja2 macros for Rental Control entity lookup, check-in state icons/badges/colors, and date formatting. |
+| `guest_card` | `card` | Compact unit status card showing check-in state, current guest details, and navigation to the unit view. |
+| `guest_badge` | `badge` | View header badge displaying translated check-in state, icon, color, and unit name. |
+| `auto-guest_card` | `card` | Grid card using an `entities` spark to generate a `guest_card` for every matching `check_in` entity. |
+| `current_guest` | `card` | Detailed reservation stack showing guest name, start/end times, PIN popup trigger, and lock code sync status. |
+
+**Key billets:**
+
+- `guest_card`:
+  - `unit_paths` (default: `{}`): Map of `check_in` entity ID to target view path.
+  - `dashboard_path` (default: `""`): Dashboard URL prefix used for navigation (falls back to `/lovelace`).
+- `auto-guest_card`:
+  - `status_title` (default: `Room Status`): Grid card title.
+  - `unit_paths` (default: `{}`): Map of `check_in` entity ID to target view path.
+  - `dashboard_path` (default: `""`): Dashboard URL prefix passed to each `guest_card`.
+- `current_guest`:
+  - `doors` (default: `[front_door]`): List of Keymaster lock prefixes or explicit `sync_status` sensor entity IDs.
+  - `primary_door` (default: `{doors[0]}`): Primary lock prefix used to resolve the Keymaster PIN popup entity.
+  - `pin_entity` (default: `""`): Explicit Keymaster `text.*` PIN entity ID.
+  - `pin_entity_slot` (default: `""`): Slot number controlled by `pin_entity`.
+
+### `uix_foundries/rental_dashboard.yaml`
+
+| Foundry | Mold | Purpose |
+| --- | --- | --- |
+| `rental_macro_manager` | — | Shared macros (`build_unit_badges`, `build_unit_sections`, `build_overview_sections`) extending `macro_manager`. |
+| `rental_unit_subview` | `strategy` | Sections subview (`type: sections`, `max_columns: 4`, `subview: true`) for a single rental unit. |
+| `rental_overview_view` | `strategy` | Property overview sections view (`type: sections`, `max_columns: 4`) with low batteries, room status, locks, horizon, and weather. |
+| `rental_property_dashboard` | `strategy` | Complete multi-view dashboard generating an overview view and unit subviews from a single configuration. |
+
+> **Note:** When using `rental_unit_subview` as a standalone view strategy, Home Assistant reads `path` and `subview` from the outer view entry alongside `strategy:`. Set both `path` and `subview: true` on the outer view configuration. `rental_property_dashboard` sets `path` and `subview: true` for each unit view on its own.
+
+**Key billets:**
+
+- `rental_unit_subview`:
+  - `title` (default: `Unit`): View title.
+  - `path` (default: `""`): View URL path for dashboard generation (derived from `check_in_entity` or `title` when empty).
+  - `icon` (default: `""`): View icon.
+  - `check_in_entity` (default: `""`): Rental Control `check_in` sensor entity ID.
+  - `event_0_entity`, `event_1_entity`, `calendar_entity` (default: `""`): Explicit entity overrides.
+  - `doors` (default: `[front_door]`): List of lock prefixes or `sync_status` entity IDs.
+  - `primary_door` (default: `""`): Primary lock prefix for the Keymaster PIN popup.
+  - `pin_entity`, `pin_entity_slot`, `event_0_pin_entity`, `event_1_pin_entity` (default: `""`): Explicit Keymaster PIN entity and slot overrides.
+  - `locks` (default: `[]`), `batteries` (default: `[]`): Entity ID lists for view header badges.
+  - `show_calendar` (default: `false`): Display an `atomic-calendar-revive` section.
+  - `calendar_days` (default: `45`): Number of days to display in the calendar card.
+  - `calendar_title` (default: `""`): Calendar card title override.
+- `rental_overview_view`:
+  - `title` (default: `Property Overview`): View title.
+  - `check_in_pattern` (default: `sensor.*_check_in`): Entity ID glob or regex for `auto-guest_card`.
+  - `status_title` (default: `Room Status`): Title for the guest status grid card.
+  - `dashboard_path` (default: `""`), `unit_paths` (default: `{}`): Navigation settings passed to `auto-guest_card`.
+  - `weather_entity` (default: `""`): Weather entity ID for `clock-weather-card`.
+  - `show_horizon` (default: `true`): Display `horizon-card`.
+  - `show_batteries` (default: `true`): Display the low battery card.
+  - `battery_threshold` (default: `50`): Low battery percentage threshold.
+  - `battery_exclude` (default: `[]`): List of entity ID patterns to exclude from the low battery card.
+  - `lock_entities` (default: `[]`): Explicit lock entity list; empty discovers all `lock` entities.
+  - `lock_title` (default: `Lock States`): Title for the lock states card.
+- `rental_property_dashboard`:
+  - `overview` (default: `{}`): Dictionary overriding `rental_overview_view` billet defaults.
+  - `common_doors` (default: `[]`): Shared door prefixes or entities prepended to each unit.
+  - `show_calendar` (default: `false`): Dashboard-level default for unit calendar sections.
+  - `calendar_days` (default: `45`): Dashboard-level default for unit calendar days.
+  - `units` (default: `[]`): List of unit configuration dictionaries matching `rental_unit_subview` billets.
+
+## Usage Examples
+
+### 1. Card Examples (`auto-guest_card` and `current_guest`)
+
+Render a grid of all Rental Control units matching `sensor.*_check_in`:
+
+```yaml
+type: custom:uix-forge
+foundry: auto-guest_card
+entity: sensor.*_check_in
+forge:
+  billets:
+    status_title: Room Status
+    dashboard_path: /lovelace
+```
+
+Render reservation and lock sync details for a single event sensor:
+
+```yaml
+type: custom:uix-forge
+foundry: current_guest
+entity: sensor.rental_control_unit_a_event_0
+forge:
+  billets:
+    doors:
+      - unit_a_front_door
+      - common_entry_door
+    primary_door: unit_a_front_door
+```
+
+### 2. Standalone View Strategy (`rental_unit_subview`)
+
+Place `path` and `subview: true` on the outer view entry alongside `strategy:`:
+
+```yaml
+views:
+  - path: unit-a
+    subview: true
+    strategy:
+      type: custom:uix-forge
+      foundry: rental_unit_subview
+      forge:
+        mold: strategy
+        billets:
+          title: Unit A
+          icon: mdi:home
+          check_in_entity: sensor.unit_a_check_in
+          doors:
+            - unit_a_front_door
+          locks:
+            - lock.unit_a_front_door
+          batteries:
+            - sensor.unit_a_front_door_battery
+          show_calendar: true
+          calendar_days: 30
+```
+
+### 3. Full Multi-Unit Dashboard Strategy (`rental_property_dashboard`)
+
+Configure an entire Lovelace dashboard with an overview view and per-unit subviews:
+
+```yaml
+strategy:
+  type: custom:uix-forge
+  foundry: rental_property_dashboard
+  forge:
+    mold: strategy
+    billets:
+      overview:
+        title: Property Overview
+        weather_entity: weather.forecast_home
+        dashboard_path: /rental-dashboard
+      common_doors:
+        - main_gate
+      show_calendar: true
+      calendar_days: 45
+      units:
+        - title: Suite 101
+          icon: mdi:bed
+          check_in_entity: sensor.suite_101_check_in
+          doors:
+            - suite_101_door
+          locks:
+            - lock.suite_101_door
+        - title: Suite 102
+          icon: mdi:bed
+          check_in_entity: sensor.suite_102_check_in
+          doors:
+            - suite_102_door
+          locks:
+            - lock.suite_102_door
+views: []
+```
+
+## License
+
+Licensed under the Apache-2.0 License. See [LICENSE](LICENSE) and [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) for details.
