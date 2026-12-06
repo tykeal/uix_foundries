@@ -15,7 +15,7 @@
 # Configurable billets:
 #   - status_title (auto-guest_card): Grid card title (default: Room Status)
 #   - doors (current_guest): List of lock entity prefixes (default: [front_door])
-#   - primary_door (current_guest): Primary lock prefix for PIN popup (default: {{ doors | first | default('') }})
+#   - primary_door (current_guest): Primary lock prefix for PIN popup (default: {doors[0]})
 uix_foundries:
   # Macros foundry
   macro_manager:
@@ -102,7 +102,7 @@ uix_foundries:
           params:
             - event
           template: |-
-            {%- set guest = state_attr(event, 'guest_name') -%}
+            {%- set guest = state_attr(event, 'slot_name') -%}
             {%- if guest -%}
             {{ guest }}
             Start: {{ friendly_date(event, 'start') }}
@@ -195,15 +195,20 @@ uix_foundries:
           params:
             - entity_id
           template: >-
-            {% if state_attr(entity_id, 'slot_number') %}{{ state_attr(entity_id,
-            'slot_number') }}{% else %}1{% endif %}
+            {%- set slot = state_attr(entity_id, 'slot_number') -%}
+            {%- if slot is not none and slot != '' -%}{{ slot }}{%- endif -%}
         sync_status:
           params:
             - entity_id
-          template: |
-            [ {% for lock_sensor in doors %}
-              'sensor.{{ lock_sensor }}_code_slot_{{ code_slot(entity_id) }}_sync_status',
-            {% endfor %} ]
+          template: |-
+            {%- set slot = code_slot(entity_id) -%}
+            {%- if slot -%}
+              [{%- for lock_sensor in doors -%}
+                {{ "," if not loop.first }}"sensor.{{ lock_sensor }}_code_slot_{{ slot }}_sync_status"
+              {%- endfor -%}]
+            {%- else -%}
+              []
+            {%- endif -%}
         reservation_type:
           params:
             - entity_id
@@ -213,9 +218,10 @@ uix_foundries:
       billets:
         doors:
           - front_door
-        primary_door: "{{ doors | first | default('') }}"
-    element:
+        primary_door: "{doors[0]}"
+    element_base:
       type: vertical-stack
+    element:
       cards:
         - type: heading
           icon: mdi:calendar-check
@@ -276,7 +282,8 @@ uix_foundries:
           secondary: "{{ state_attr(config.entity, 'slot_code') }}"
           color: "{{ state_color(config.entity) }}"
           tap_action:
-            action: fire-dom-event
+            action: >-
+              {%- if code_slot(config.entity) and primary_door -%}fire-dom-event{%- else -%}none{%- endif -%}
             browser_mod:
               service: browser_mod.more_info
               data:
@@ -284,8 +291,10 @@ uix_foundries:
                 ignore_popup_card: false
                 close: false
                 entity: >-
-                  text.{{ primary_door }}_code_slot_{{ code_slot(config.entity)
-                  }}_pin
+                  {%- set slot = code_slot(config.entity) -%}
+                  {%- if slot and primary_door -%}
+                    text.{{ primary_door }}_code_slot_{{ slot }}_pin
+                  {%- endif -%}
           icon_tap_action:
             action: none
         - type: heading
