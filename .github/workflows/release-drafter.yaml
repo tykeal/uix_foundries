@@ -31,31 +31,46 @@ jobs:
         with:
           egress-policy: 'audit'
 
-      # Full history and tags let reno find the notes added since the
-      # latest release tag.
+      # Full history is needed to find the root commit for the
+      # first-release baseline.
       # yamllint disable-line rule:line-length
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      # No cache: this job holds contents: write.
-      # yamllint disable-line rule:line-length
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          python-version: '3.14'
-          enable-cache: false
-
-      # The draft body is rebuilt on every push, so release notes live in
-      # releasenotes/notes/ and are rendered into the config each time.
-      - name: 'Render release notes into the Release Drafter config'
+      # Release Drafter compares against the last published release.
+      # Before the first one exists it has no baseline, so it lists no
+      # pull requests and warns. Until then, compare from the root
+      # commit instead. The check asks for a published, non-prerelease
+      # release rather than a v* tag because that is exactly how
+      # Release Drafter picks its baseline; a bare tag with no release
+      # would leave it without one. Afterwards `from` is empty, which
+      # Release Drafter treats as unset.
+      - name: 'Choose the change comparison baseline'
+        id: 'baseline'
+        shell: 'bash'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          uv run --frozen --only-group releasenotes \
-            python scripts/render_release_notes.py \
-            --release-drafter-config .github/release-drafter.yml \
-            --output .github/release-drafter-generated.yml
+          set -euo pipefail
+          published="$(gh release list --exclude-drafts \
+            --exclude-pre-releases --limit 1 --json tagName --jq 'length')"
+          if [ "${published}" != "0" ]; then
+            echo "from=" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          roots="$(git rev-list --max-parents=0 HEAD)"
+          count="$(printf '%s\n' "${roots}" | grep -c .)"
+          if [ "${count}" -ne 1 ]; then
+            echo "::error::Expected one root commit, found ${count}"
+            exit 1
+          fi
+          echo "No published release; comparing from root ${roots}"
+          echo "from=${roots}" >> "${GITHUB_OUTPUT}"
 
       # yamllint disable-line rule:line-length
       - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
         with:
-          config-name: 'file:.github/release-drafter-generated.yml'
+          from: ${{ steps.baseline.outputs.from }}
