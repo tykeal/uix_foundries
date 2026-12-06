@@ -180,7 +180,7 @@ uix_foundries:
                 unit_paths: "{{ unit_paths }}"
                 dashboard_path: "{{ dashboard_path }}"
             element: {}
-          entity_path: /element/entity
+          entity_path: /entity
           filter:
             include:
               - entity_id: "{{ config.entity }}"
