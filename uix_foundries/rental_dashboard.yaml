@@ -134,15 +134,25 @@ uix_foundries:
             {%- set raw_ev1 = ev1 if ev1 else (get_event_num(check_in, 1) | trim if check_in else '') -%}
             {%- set resolved_ev0 = raw_ev0 if (raw_ev0 and (ev0 or states[raw_ev0] is not none)) else '' -%}
             {%- set resolved_ev1 = raw_ev1 if (raw_ev1 and (ev1 or states[raw_ev1] is not none)) else '' -%}
-            {%- set resolved_cal = cal_ent if cal_ent else (get_calendar(check_in) | trim if check_in else '') -%}
-            {%- set resolved_p_door = p_door if p_door else (safe_doors[0] if safe_doors else "") -%}
+            {%- set raw_cal = cal_ent if cal_ent else (get_calendar(check_in) | trim if check_in else '') -%}
+            {%- set resolved_cal = raw_cal if (raw_cal and (cal_ent or states[raw_cal] is not none)) else '' -%}
+            {%- set door_ns = namespace(first_prefix="") -%}
+            {%- for d in safe_doors -%}
+              {%- if not door_ns.first_prefix and not (
+                d.startswith("sensor.") or d.startswith("binary_sensor.")
+              ) -%}
+                {%- set door_ns.first_prefix = d -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {%- set resolved_p_door = p_door if p_door else door_ns.first_prefix -%}
             {%- set ev0_pin = ev0_p_ent or p_ent -%}
             {%- set ev0_slot = state_attr(resolved_ev0, 'slot_number') if resolved_ev0 else none -%}
             {%- set ev1_slot = state_attr(resolved_ev1, 'slot_number') if resolved_ev1 else none -%}
             {%- set same_slot = (not resolved_ev0) or (
               ev0_slot is not none and ev1_slot is not none and ev0_slot == ev1_slot
             ) -%}
-            {%- set ev1_pin = ev1_p_ent if ev1_p_ent else (p_ent if (p_ent and same_slot) else '') -%}
+            {%- set ev1_inherited = (not ev1_p_ent) and p_ent and same_slot -%}
+            {%- set ev1_pin = ev1_p_ent if ev1_p_ent else (p_ent if ev1_inherited else '') -%}
             {%- if ev0_pin -%}
               {%- set guest_billets_ev0 = {
                 "doors": safe_doors,
@@ -155,7 +165,14 @@ uix_foundries:
                 "primary_door": resolved_p_door
               } -%}
             {%- endif -%}
-            {%- if ev1_pin -%}
+            {%- if ev1_pin and ev1_inherited and ev1_slot is not none -%}
+              {%- set guest_billets_ev1 = {
+                "doors": safe_doors,
+                "primary_door": resolved_p_door,
+                "pin_entity": ev1_pin,
+                "pin_entity_slot": ev1_slot | string
+              } -%}
+            {%- elif ev1_pin -%}
               {%- set guest_billets_ev1 = {
                 "doors": safe_doors,
                 "primary_door": resolved_p_door,
@@ -434,20 +451,43 @@ uix_foundries:
           template: |-
             {%- set ov = ov_cfg or {} -%}
             {%- set safe_def_cal_days = def_cal_days if def_cal_days is not none else 45 -%}
-            {%- set path_ns = namespace(items=[]) -%}
+            {%- set prep_ns = namespace(
+              used_paths=[],
+              unit_paths=[],
+              path_pairs=[],
+              check_ins=[]
+            ) -%}
             {%- for unit in (unit_list or []) -%}
               {%- set u_title = unit.get("title") or "Unit" -%}
               {%- set u_check_in = unit.get("check_in_entity") or "" -%}
+              {%- set base_path = (unit.get("path") or "") or (
+                (u_check_in | regex_replace('^sensor\.', ''))
+                if u_check_in else (u_title | slugify)
+              ) -%}
+              {%- set uniq_ns = namespace(candidate=base_path, idx=2) -%}
+              {%- for _ in range(1, (unit_list | length) + 2) -%}
+                {%- if uniq_ns.candidate in prep_ns.used_paths -%}
+                  {%- set uniq_ns.candidate = base_path ~ "-" ~ uniq_ns.idx -%}
+                  {%- set uniq_ns.idx = uniq_ns.idx + 1 -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- set prep_ns.used_paths = prep_ns.used_paths + [uniq_ns.candidate] -%}
+              {%- set prep_ns.unit_paths = prep_ns.unit_paths + [uniq_ns.candidate] -%}
               {%- if u_check_in -%}
-                {%- set u_path = (unit.get("path") or "") or (
-                  u_check_in | regex_replace('^sensor\.', '')
-                ) -%}
-                {%- set path_ns.items = path_ns.items + [[u_check_in, u_path]] -%}
+                {%- set prep_ns.path_pairs = prep_ns.path_pairs + [[u_check_in, uniq_ns.candidate]] -%}
+                {%- set escaped_ci = u_check_in | replace(".", "\\.") -%}
+                {%- set prep_ns.check_ins = prep_ns.check_ins + [escaped_ci] -%}
               {%- endif -%}
             {%- endfor -%}
-            {%- set resolved_unit_paths = ov.get("unit_paths") or dict(path_ns.items) -%}
+            {%- set generated_paths = dict(prep_ns.path_pairs) -%}
+            {%- set explicit_paths = ov.get("unit_paths") if ov.get("unit_paths") is mapping else {} -%}
+            {%- set resolved_unit_paths = generated_paths | combine(explicit_paths) -%}
+            {%- set default_ci_pattern = (
+              "/^(" ~ (prep_ns.check_ins | join("|")) ~ ")$/"
+              if prep_ns.check_ins else "sensor.*_check_in"
+            ) -%}
             {%- set ov_sections = build_overview_sections(
-              ov.get("check_in_pattern") or "sensor.*_check_in",
+              ov.get("check_in_pattern") or default_ci_pattern,
               ov.get("status_title") or "Room Status",
               ov.get("weather_entity") or "",
               ov.get("show_horizon") if ov.get("show_horizon") is not none else true,
@@ -469,10 +509,7 @@ uix_foundries:
             {%- for unit in (unit_list or []) -%}
               {%- set u_title = unit.get("title") or "Unit" -%}
               {%- set u_check_in = unit.get("check_in_entity") or "" -%}
-              {%- set u_path = (unit.get("path") or "") or (
-                (u_check_in | regex_replace('^sensor\.', ''))
-                if u_check_in else (u_title | slugify)
-              ) -%}
+              {%- set u_path = prep_ns.unit_paths[loop.index0] -%}
               {%- set u_icon = unit.get("icon") or "" -%}
               {%- set unit_doors = unit.get("doors") if "doors" in unit else ["front_door"] -%}
               {%- set u_doors_ns = namespace(items=[]) -%}
@@ -481,6 +518,16 @@ uix_foundries:
                   {%- set u_doors_ns.items = u_doors_ns.items + [d] -%}
                 {%- endif -%}
               {%- endfor -%}
+              {%- set p_door_ns = namespace(val=unit.get("primary_door") or "") -%}
+              {%- if not p_door_ns.val -%}
+                {%- for d in (unit_doors or []) + (shared_doors or []) -%}
+                  {%- if not p_door_ns.val and not (
+                    d.startswith("sensor.") or d.startswith("binary_sensor.")
+                  ) -%}
+                    {%- set p_door_ns.val = d -%}
+                  {%- endif -%}
+                {%- endfor -%}
+              {%- endif -%}
               {%- set u_badges = build_unit_badges(
                 unit.get("locks") or [],
                 unit.get("batteries") or [],
@@ -493,7 +540,7 @@ uix_foundries:
                 unit.get("event_1_entity") or "",
                 unit.get("calendar_entity") or "",
                 u_doors_ns.items,
-                unit.get("primary_door") or "",
+                p_door_ns.val,
                 unit.get("pin_entity") or "",
                 unit.get("event_0_pin_entity") or "",
                 unit.get("event_1_pin_entity") or "",

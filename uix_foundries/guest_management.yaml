@@ -222,8 +222,11 @@ uix_foundries:
             - entity_id
           template: >-
             {%- set slot = code_slot(entity_id) -%}
+            {%- set pin_slot_ok = (not pin_entity_slot) or (
+              slot | string == pin_entity_slot | string
+            ) -%}
             {%- if slot -%}
-              {%- if pin_entity and states[pin_entity] is not none -%}
+              {%- if pin_entity and pin_slot_ok and states[pin_entity] is not none -%}
                 {{ pin_entity }}
               {%- elif primary_door -%}
                 {%- set legacy = 'text.' ~ primary_door ~ '_code_slot_' ~ slot ~ '_pin' -%}
@@ -271,6 +274,7 @@ uix_foundries:
           - front_door
         primary_door: "{doors[0]}"
         pin_entity: ""
+        pin_entity_slot: ""
     element_base:
       type: vertical-stack
     element:
