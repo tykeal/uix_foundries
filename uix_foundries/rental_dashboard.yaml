@@ -1,0 +1,613 @@
+---
+# SPDX-FileCopyrightText: 2026 Andrew Grimberg <tykeal@bardicgrove.org>
+# SPDX-License-Identifier: Apache-2.0
+
+# Rental property dashboard UIX strategy foundries for vacation rental /
+# hospitality dashboards.
+#
+# Foundries:
+#   - rental_macro_manager: Shared macro definitions for rental dashboard foundries
+#   - rental_unit_subview: Subview sections view for a single rental unit
+#   - rental_overview_view: Property overview sections view
+#   - rental_property_dashboard: Complete multi-view dashboard (overview + units)
+#
+# Required integrations and custom cards:
+#   - Rental Control
+#   - Lock Code Manager
+#   - Battery Notes (optional, for low batteries)
+#   - custom:mushroom-template-card
+#   - custom:mushroom-template-badge
+#   - custom:auto-entities
+#   - custom:battery-state-card
+#   - custom:horizon-card
+#   - custom:clock-weather-card
+#   - custom:atomic-calendar-revive (optional)
+#   - browser_mod
+#   - UIX >= 9.2.0 (for mold: strategy)
+#
+# Configurable billets:
+#   rental_unit_subview:
+#     Note: When using rental_unit_subview as a standalone view strategy, Home
+#     Assistant reads `path` and `subview` from the outer view entry alongside
+#     `strategy:`, so set both on the outer view config. `rental_property_dashboard`
+#     generates `path` and `subview` for each unit view automatically.
+#     - title: View title (default: Unit)
+#     - path: View URL path for dashboard generation (default: derived from check_in_entity or title)
+#     - icon: View icon (default: '')
+#     - check_in_entity: Rental Control check-in sensor entity ID (default: '')
+#     - event_0_entity: Override for event_0 sensor entity ID (default: '')
+#     - event_1_entity: Override for event_1 sensor entity ID (default: '')
+#     - calendar_entity: Override for calendar entity ID (default: '')
+#     - doors: List of lock prefixes or sync_status/in_sync entities (default: [front_door])
+#     - primary_door: Primary lock prefix for legacy PIN popup (default: '')
+#     - pin_entity: Explicit LCM text.* PIN entity ID (default: '')
+#     - pin_entity_slot: Slot number controlled by pin_entity (default: '', auto-parsed from _code_slot_<N>_ if present)
+#     - event_0_pin_entity: Explicit LCM text.* PIN entity ID for event_0 (default: '')
+#     - event_1_pin_entity: Explicit LCM text.* PIN entity ID for event_1 (default: '')
+#     - locks: List of lock entity IDs for view badges (default: [])
+#     - batteries: List of battery entity IDs for view badges (default: [])
+#     - show_calendar: Show atomic-calendar-revive section (default: false)
+#     - calendar_days: Days to show in calendar card (default: 45)
+#     - calendar_title: Calendar card title (default: '')
+#   rental_overview_view:
+#     - title: View title (default: Property Overview)
+#     - check_in_pattern: Entity ID glob for auto-guest_card (default: sensor.*_check_in)
+#     - status_title: Title for guest status grid card (default: Room Status)
+#     - dashboard_path: Dashboard URL prefix for guest card navigation (default: /lovelace)
+#     - unit_paths: Map of check_in entity_id to unit view path (default: {})
+#     - weather_entity: Weather entity ID for clock-weather-card (default: '')
+#     - show_horizon: Show horizon-card (default: true)
+#     - show_batteries: Show low batteries card (default: true)
+#     - battery_threshold: Low battery percentage threshold (default: 50)
+#     - battery_exclude: List of entity_id patterns to exclude (default: [])
+#     - lock_entities: Explicit list of lock entities; empty uses auto-entities (default: [])
+#     - lock_title: Title for lock states card (default: Lock States)
+#   rental_property_dashboard:
+#     - overview: Dict overriding rental_overview_view billet defaults (default: {})
+#     - common_doors: Shared door prefixes/entities prepended to each unit (default: [])
+#     - show_calendar: Dashboard-level default for unit calendar sections (default: false)
+#     - calendar_days: Dashboard-level default for unit calendar days (default: 45)
+#     - units: List of unit config dicts matching rental_unit_subview billets (default: [])
+uix_foundries:
+  # Shared rental dashboard macros foundry
+  rental_macro_manager:
+    foundry: macro_manager
+    forge:
+      macros:
+        build_unit_badges:
+          params:
+            - lock_list
+            - battery_list
+            - check_in
+          template: |-
+            {%- set ns = namespace(items=[]) -%}
+            {%- for lock_id in (lock_list or []) -%}
+              {%- set badge = {
+                "type": "entity",
+                "show_name": true,
+                "show_state": true,
+                "show_icon": true,
+                "entity": lock_id
+              } -%}
+              {%- set ns.items = ns.items + [badge] -%}
+            {%- endfor -%}
+            {%- for bat_id in (battery_list or []) -%}
+              {%- set badge = {
+                "type": "entity",
+                "show_name": true,
+                "show_state": true,
+                "show_icon": true,
+                "tap_action": {"action": "none"},
+                "entity": bat_id
+              } -%}
+              {%- set ns.items = ns.items + [badge] -%}
+            {%- endfor -%}
+            {%- if check_in -%}
+              {%- set guest = {
+                "type": "custom:uix-forge",
+                "foundry": "guest_badge",
+                "entity": check_in,
+                "element": {"entity": check_in}
+              } -%}
+              {%- set ns.items = ns.items + [guest] -%}
+            {%- endif -%}
+            {{ ns.items | tojson }}
+        build_unit_sections:
+          params:
+            - view_title
+            - check_in
+            - ev0
+            - ev1
+            - cal_ent
+            - unit_doors
+            - p_door
+            - p_ent
+            - p_ent_slot
+            - ev0_p_ent
+            - ev1_p_ent
+            - show_cal
+            - cal_days
+            - cal_title
+          template: |-
+            {%- set safe_title = view_title or "Unit" -%}
+            {%- set safe_doors = unit_doors or [] -%}
+            {%- set safe_cal_days = cal_days if cal_days is not none else 45 -%}
+            {%- set raw_ev0 = ev0 if ev0 else (get_event_num(check_in, 0) | trim if check_in else '') -%}
+            {%- set raw_ev1 = ev1 if ev1 else (get_event_num(check_in, 1) | trim if check_in else '') -%}
+            {%- set resolved_ev0 = raw_ev0 if (raw_ev0 and (ev0 or states[raw_ev0] is not none)) else '' -%}
+            {%- set resolved_ev1 = raw_ev1 if (raw_ev1 and (ev1 or states[raw_ev1] is not none)) else '' -%}
+            {%- set raw_cal = cal_ent if cal_ent else (get_calendar(check_in) | trim if check_in else '') -%}
+            {%- set resolved_cal = raw_cal if (raw_cal and (cal_ent or states[raw_cal] is not none)) else '' -%}
+            {%- set door_ns = namespace(first_prefix="") -%}
+            {%- for d in safe_doors -%}
+              {%- if not door_ns.first_prefix and not (
+                d.startswith("sensor.") or d.startswith("binary_sensor.")
+              ) -%}
+                {%- set door_ns.first_prefix = d -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {%- set resolved_p_door = p_door if p_door else door_ns.first_prefix -%}
+            {%- set parsed_slots = (p_ent | regex_findall('_code_slot_(\d+)_')) if p_ent else [] -%}
+            {%- set resolved_p_slot = (
+              (p_ent_slot | string) if (p_ent_slot is not none and (p_ent_slot | string) != '')
+              else (parsed_slots[0] if parsed_slots else '')
+            ) -%}
+            {%- set ev0_pin = ev0_p_ent or p_ent -%}
+            {%- set ev0_pin_slot = '' if ev0_p_ent else resolved_p_slot -%}
+            {%- set ev0_slot = state_attr(resolved_ev0, 'slot_number') if resolved_ev0 else none -%}
+            {%- set ev1_slot = state_attr(resolved_ev1, 'slot_number') if resolved_ev1 else none -%}
+            {%- set same_slot = (
+              ev1_slot is not none and (
+                (not resolved_ev0) or (ev0_slot is not none and ev0_slot == ev1_slot)
+              )
+            ) -%}
+            {%- set ev1_inherited = (not ev1_p_ent) and p_ent and (
+              resolved_p_slot != '' or same_slot
+            ) -%}
+            {%- set ev1_pin = ev1_p_ent if ev1_p_ent else (p_ent if ev1_inherited else '') -%}
+            {%- set ev1_pin_slot = (
+              '' if ev1_p_ent else (
+                resolved_p_slot if resolved_p_slot != '' else (
+                  (ev1_slot | string) if (ev1_inherited and ev1_slot is not none) else ''
+                )
+              )
+            ) -%}
+            {%- if ev0_pin and ev0_pin_slot != '' -%}
+              {%- set guest_billets_ev0 = {
+                "doors": safe_doors,
+                "primary_door": resolved_p_door,
+                "pin_entity": ev0_pin,
+                "pin_entity_slot": ev0_pin_slot
+              } -%}
+            {%- elif ev0_pin -%}
+              {%- set guest_billets_ev0 = {
+                "doors": safe_doors,
+                "primary_door": resolved_p_door,
+                "pin_entity": ev0_pin
+              } -%}
+            {%- else -%}
+              {%- set guest_billets_ev0 = {
+                "doors": safe_doors,
+                "primary_door": resolved_p_door
+              } -%}
+            {%- endif -%}
+            {%- if ev1_pin and ev1_pin_slot != '' -%}
+              {%- set guest_billets_ev1 = {
+                "doors": safe_doors,
+                "primary_door": resolved_p_door,
+                "pin_entity": ev1_pin,
+                "pin_entity_slot": ev1_pin_slot
+              } -%}
+            {%- elif ev1_pin -%}
+              {%- set guest_billets_ev1 = {
+                "doors": safe_doors,
+                "primary_door": resolved_p_door,
+                "pin_entity": ev1_pin
+              } -%}
+            {%- else -%}
+              {%- set guest_billets_ev1 = {
+                "doors": safe_doors,
+                "primary_door": resolved_p_door
+              } -%}
+            {%- endif -%}
+            {%- set ns = namespace(sections=[]) -%}
+            {%- if resolved_ev0 -%}
+              {%- set sec0 = {
+                "type": "grid",
+                "cards": [
+                  {
+                    "type": "custom:uix-forge",
+                    "foundry": "current_guest",
+                    "entity": resolved_ev0,
+                    "forge": {"billets": guest_billets_ev0}
+                  }
+                ]
+              } -%}
+              {%- set ns.sections = ns.sections + [sec0] -%}
+            {%- endif -%}
+            {%- if resolved_ev1 -%}
+              {%- set sec1 = {
+                "type": "grid",
+                "cards": [
+                  {
+                    "type": "custom:uix-forge",
+                    "foundry": "current_guest",
+                    "entity": resolved_ev1,
+                    "forge": {"billets": guest_billets_ev1}
+                  }
+                ]
+              } -%}
+              {%- set ns.sections = ns.sections + [sec1] -%}
+            {%- endif -%}
+            {%- if show_cal and resolved_cal -%}
+              {%- set resolved_cal_title = cal_title if cal_title else (
+                safe_title ~ ' - ' ~ safe_cal_days ~ ' Day Calendar'
+              ) -%}
+              {%- set sec_cal = {
+                "type": "grid",
+                "cards": [
+                  {
+                    "type": "custom:atomic-calendar-revive",
+                    "name": resolved_cal_title,
+                    "entities": [resolved_cal],
+                    "maxDaysToShow": safe_cal_days
+                  }
+                ]
+              } -%}
+              {%- set ns.sections = ns.sections + [sec_cal] -%}
+            {%- endif -%}
+            {{ ns.sections | tojson }}
+        build_overview_sections:
+          params:
+            - check_in_pat
+            - stat_title
+            - weather_ent
+            - inc_horizon
+            - inc_batteries
+            - bat_thresh
+            - bat_excl
+            - lock_ents
+            - lock_hdr
+            - dash_path
+            - unit_path_map
+          template: |-
+            {%- set safe_check_in_pat = check_in_pat or "sensor.*_check_in" -%}
+            {%- set safe_stat_title = stat_title or "Room Status" -%}
+            {%- set safe_bat_thresh = bat_thresh if bat_thresh is not none else 50 -%}
+            {%- set safe_lock_hdr = lock_hdr or "Lock States" -%}
+            {%- set safe_dash_path = dash_path or "" -%}
+            {%- set safe_unit_paths = unit_path_map if unit_path_map is mapping else {} -%}
+            {%- set ns = namespace(sections=[], sec1_cards=[], sec3_cards=[], excl=[]) -%}
+            {%- if inc_batteries -%}
+              {%- for pat in (bat_excl or []) -%}
+                {%- set ns.excl = ns.excl + [{"options": {}, "entity_id": pat}] -%}
+              {%- endfor -%}
+              {%- set bat_card = {
+                "type": "custom:auto-entities",
+                "card": {
+                  "type": "custom:battery-state-card",
+                  "title": "Low Batteries",
+                  "secondary_info": "{attributes.battery_type_and_quantity}"
+                },
+                "filter": {
+                  "include": [
+                    {
+                      "integration": "battery_notes",
+                      "domain": "sensor",
+                      "attributes": {"device_class": "battery"},
+                      "state": "<= " ~ safe_bat_thresh
+                    },
+                    {
+                      "integration": "battery_notes",
+                      "domain": "sensor",
+                      "attributes": {"device_class": "battery"},
+                      "state": "unknown"
+                    },
+                    {
+                      "integration": "battery_notes",
+                      "domain": "sensor",
+                      "attributes": {"device_class": "battery"},
+                      "state": "unavailable"
+                    }
+                  ],
+                  "exclude": ns.excl
+                },
+                "show_empty": false
+              } -%}
+              {%- set ns.sec1_cards = ns.sec1_cards + [bat_card] -%}
+            {%- endif -%}
+            {%- set guest_card = {
+              "type": "custom:uix-forge",
+              "foundry": "auto-guest_card",
+              "entity": safe_check_in_pat,
+              "forge": {
+                "billets": {
+                  "status_title": safe_stat_title,
+                  "dashboard_path": safe_dash_path,
+                  "unit_paths": safe_unit_paths
+                }
+              }
+            } -%}
+            {%- set ns.sec1_cards = ns.sec1_cards + [guest_card] -%}
+            {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec1_cards}] -%}
+            {%- if lock_ents -%}
+              {%- set lock_card = {
+                "type": "entities",
+                "title": safe_lock_hdr,
+                "state_color": true,
+                "entities": lock_ents
+              } -%}
+            {%- else -%}
+              {%- set lock_card = {
+                "type": "custom:auto-entities",
+                "card": {
+                  "type": "entities",
+                  "title": safe_lock_hdr,
+                  "state_color": true
+                },
+                "filter": {
+                  "include": [{"domain": "lock"}],
+                  "exclude": []
+                },
+                "sort": {"method": "friendly_name"}
+              } -%}
+            {%- endif -%}
+            {%- set ns.sections = ns.sections + [{"type": "grid", "cards": [lock_card]}] -%}
+            {%- if inc_horizon -%}
+              {%- set ns.sec3_cards = ns.sec3_cards + [{"type": "custom:horizon-card"}] -%}
+            {%- endif -%}
+            {%- if weather_ent -%}
+              {%- set ns.sec3_cards = ns.sec3_cards + [
+                {"type": "custom:clock-weather-card", "entity": weather_ent}
+              ] -%}
+            {%- endif -%}
+            {%- if ns.sec3_cards -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec3_cards}] -%}
+            {%- endif -%}
+            {{ ns.sections | tojson }}
+
+  # Single rental unit subview
+  rental_unit_subview:
+    foundry: rental_macro_manager
+    forge:
+      mold: strategy
+      billets:
+        title: Unit
+        path: ""
+        icon: ""
+        check_in_entity: ""
+        event_0_entity: ""
+        event_1_entity: ""
+        calendar_entity: ""
+        doors:
+          - front_door
+        primary_door: ""
+        pin_entity: ""
+        pin_entity_slot: ""
+        event_0_pin_entity: ""
+        event_1_pin_entity: ""
+        locks: []
+        batteries: []
+        show_calendar: false
+        calendar_days: 45
+        calendar_title: ""
+    element:
+      type: sections
+      max_columns: 4
+      subview: true
+      title: "{{ title }}"
+      icon: "{{ icon }}"
+      path: >-
+        {{ path or ((check_in_entity | regex_replace('^sensor\.', ''))
+        if check_in_entity else (title | slugify)) }}
+      badges: |
+        {{ build_unit_badges(locks, batteries, check_in_entity) }}
+      sections: |
+        {{ build_unit_sections(
+          title,
+          check_in_entity,
+          event_0_entity,
+          event_1_entity,
+          calendar_entity,
+          doors,
+          primary_door,
+          pin_entity,
+          pin_entity_slot,
+          event_0_pin_entity,
+          event_1_pin_entity,
+          show_calendar,
+          calendar_days,
+          calendar_title
+        ) }}
+
+  # Property overview view
+  rental_overview_view:
+    foundry: rental_macro_manager
+    forge:
+      mold: strategy
+      billets:
+        title: Property Overview
+        check_in_pattern: "sensor.*_check_in"
+        status_title: Room Status
+        dashboard_path: ""
+        unit_paths: {}
+        weather_entity: ""
+        show_horizon: true
+        show_batteries: true
+        battery_threshold: 50
+        battery_exclude: []
+        lock_entities: []
+        lock_title: Lock States
+    element:
+      type: sections
+      max_columns: 4
+      title: "{{ title }}"
+      sections: |
+        {{ build_overview_sections(
+          check_in_pattern,
+          status_title,
+          weather_entity,
+          show_horizon,
+          show_batteries,
+          battery_threshold,
+          battery_exclude,
+          lock_entities,
+          lock_title,
+          dashboard_path,
+          unit_paths
+        ) }}
+
+  # Full rental property dashboard (overview + unit subviews)
+  rental_property_dashboard:
+    foundry: rental_macro_manager
+    forge:
+      mold: strategy
+      billets:
+        overview: {}
+        common_doors: []
+        show_calendar: false
+        calendar_days: 45
+        units: []
+      macros:
+        build_dashboard_views:
+          params:
+            - ov_cfg
+            - shared_doors
+            - def_show_cal
+            - def_cal_days
+            - unit_list
+          template: |-
+            {%- set ov = ov_cfg or {} -%}
+            {%- set safe_def_cal_days = def_cal_days if def_cal_days is not none else 45 -%}
+            {%- set prep_ns = namespace(
+              used_paths=[],
+              unit_paths=[],
+              path_pairs=[],
+              check_ins=[]
+            ) -%}
+            {%- for unit in (unit_list or []) -%}
+              {%- set u_title = unit.get("title") or "Unit" -%}
+              {%- set u_check_in = unit.get("check_in_entity") or "" -%}
+              {%- set base_path = (unit.get("path") or "") or (
+                (u_check_in | regex_replace('^sensor\.', ''))
+                if u_check_in else (u_title | slugify)
+              ) -%}
+              {%- set uniq_ns = namespace(candidate=base_path, idx=2) -%}
+              {%- for _ in range(1, (unit_list | length) + 2) -%}
+                {%- if uniq_ns.candidate in prep_ns.used_paths -%}
+                  {%- set uniq_ns.candidate = base_path ~ "-" ~ uniq_ns.idx -%}
+                  {%- set uniq_ns.idx = uniq_ns.idx + 1 -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- set prep_ns.used_paths = prep_ns.used_paths + [uniq_ns.candidate] -%}
+              {%- set prep_ns.unit_paths = prep_ns.unit_paths + [uniq_ns.candidate] -%}
+              {%- if u_check_in -%}
+                {%- set prep_ns.path_pairs = prep_ns.path_pairs + [[u_check_in, uniq_ns.candidate]] -%}
+                {%- set escaped_ci = u_check_in | replace(".", "\\.") -%}
+                {%- set prep_ns.check_ins = prep_ns.check_ins + [escaped_ci] -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {%- set generated_paths = dict(prep_ns.path_pairs) -%}
+            {%- set explicit_paths = ov.get("unit_paths") if ov.get("unit_paths") is mapping else {} -%}
+            {%- set resolved_unit_paths = generated_paths | combine(explicit_paths) -%}
+            {%- set default_ci_pattern = (
+              "/^(" ~ (prep_ns.check_ins | join("|")) ~ ")$/"
+              if prep_ns.check_ins else "/^$/"
+            ) -%}
+            {%- set ov_sections = build_overview_sections(
+              ov.get("check_in_pattern") or default_ci_pattern,
+              ov.get("status_title") or "Room Status",
+              ov.get("weather_entity") or "",
+              ov.get("show_horizon") if ov.get("show_horizon") is not none else true,
+              ov.get("show_batteries") if ov.get("show_batteries") is not none else true,
+              ov.get("battery_threshold") if ov.get("battery_threshold") is not none else 50,
+              ov.get("battery_exclude") or [],
+              ov.get("lock_entities") or [],
+              ov.get("lock_title") or "Lock States",
+              ov.get("dashboard_path") or "",
+              resolved_unit_paths
+            ) | from_json -%}
+            {%- set ov_view = {
+              "type": "sections",
+              "max_columns": 4,
+              "title": ov.get("title") or "Property Overview",
+              "sections": ov_sections
+            } -%}
+            {%- set ns = namespace(views=[ov_view]) -%}
+            {%- for unit in (unit_list or []) -%}
+              {%- set u_title = unit.get("title") or "Unit" -%}
+              {%- set u_check_in = unit.get("check_in_entity") or "" -%}
+              {%- set u_path = prep_ns.unit_paths[loop.index0] -%}
+              {%- set u_icon = unit.get("icon") or "" -%}
+              {%- set unit_doors = unit.get("doors") if "doors" in unit else ["front_door"] -%}
+              {%- set u_doors_ns = namespace(items=[]) -%}
+              {%- for d in (shared_doors or []) + (unit_doors or []) -%}
+                {%- if d not in u_doors_ns.items -%}
+                  {%- set u_doors_ns.items = u_doors_ns.items + [d] -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- set p_door_ns = namespace(val=unit.get("primary_door") or "") -%}
+              {%- if not p_door_ns.val -%}
+                {%- for d in (unit_doors or []) + (shared_doors or []) -%}
+                  {%- if not p_door_ns.val and not (
+                    d.startswith("sensor.") or d.startswith("binary_sensor.")
+                  ) -%}
+                    {%- set p_door_ns.val = d -%}
+                  {%- endif -%}
+                {%- endfor -%}
+              {%- endif -%}
+              {%- set u_badges = build_unit_badges(
+                unit.get("locks") or [],
+                unit.get("batteries") or [],
+                u_check_in
+              ) | from_json -%}
+              {%- set u_sections = build_unit_sections(
+                u_title,
+                u_check_in,
+                unit.get("event_0_entity") or "",
+                unit.get("event_1_entity") or "",
+                unit.get("calendar_entity") or "",
+                u_doors_ns.items,
+                p_door_ns.val,
+                unit.get("pin_entity") or "",
+                unit.get("pin_entity_slot") if unit.get("pin_entity_slot") is not none else "",
+                unit.get("event_0_pin_entity") or "",
+                unit.get("event_1_pin_entity") or "",
+                unit.get("show_calendar") if unit.get("show_calendar") is not none else def_show_cal,
+                unit.get("calendar_days") if unit.get("calendar_days") is not none else safe_def_cal_days,
+                unit.get("calendar_title") or ""
+              ) | from_json -%}
+              {%- if u_icon -%}
+                {%- set u_view = {
+                  "type": "sections",
+                  "max_columns": 4,
+                  "subview": true,
+                  "title": u_title,
+                  "path": u_path,
+                  "icon": u_icon,
+                  "badges": u_badges,
+                  "sections": u_sections
+                } -%}
+              {%- else -%}
+                {%- set u_view = {
+                  "type": "sections",
+                  "max_columns": 4,
+                  "subview": true,
+                  "title": u_title,
+                  "path": u_path,
+                  "badges": u_badges,
+                  "sections": u_sections
+                } -%}
+              {%- endif -%}
+              {%- set ns.views = ns.views + [u_view] -%}
+            {%- endfor -%}
+            {{ ns.views | tojson }}
+    element:
+      views: |
+        {{ build_dashboard_views(
+          overview,
+          common_doors,
+          show_calendar,
+          calendar_days,
+          units
+        ) }}
