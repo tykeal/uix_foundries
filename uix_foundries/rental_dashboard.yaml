@@ -285,9 +285,11 @@ uix_foundries:
                 "type": "custom:uix-forge",
                 "forge": {
                   "mold": "card",
+                  "hidden": "{{" ~ " (uixForge.entities['low_batteries'] | default([], true)) | count == 0 " ~ "}}",
                   "sparks": [
                     {
                       "type": "entities",
+                      "id": "low_batteries",
                       "path": "/entities",
                       "filter": {
                         "include": [
@@ -366,6 +368,7 @@ uix_foundries:
                   "type": "entities",
                   "title": safe_lock_hdr,
                   "state_color": true,
+                  "color": "state",
                   "entities": []
                 }
               } -%}
