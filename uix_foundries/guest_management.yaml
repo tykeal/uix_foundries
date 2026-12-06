@@ -86,6 +86,9 @@ uix_foundries:
             {%- if states[calendar] is none -%}
               {%- set calendar = "calendar." ~ rc ~ "_rental_control_guests" -%}
             {%- endif -%}
+            {%- if states[calendar] is none -%}
+              {%- set calendar = "calendar." ~ rc ~ "_rental_control" -%}
+            {%- endif -%}
             {{ calendar }}
         get_event_num:
           params:
