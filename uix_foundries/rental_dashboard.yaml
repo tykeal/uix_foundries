@@ -13,7 +13,7 @@
 #
 # Required integrations and custom cards:
 #   - Rental Control
-#   - Lock Code Manager
+#   - Keymaster
 #   - Battery Notes (optional, for low batteries)
 #   - custom:mushroom-template-card
 #   - custom:mushroom-template-badge
@@ -38,12 +38,12 @@
 #     - event_0_entity: Override for event_0 sensor entity ID (default: '')
 #     - event_1_entity: Override for event_1 sensor entity ID (default: '')
 #     - calendar_entity: Override for calendar entity ID (default: '')
-#     - doors: List of lock prefixes or sync_status/in_sync entities (default: [front_door])
-#     - primary_door: Primary lock prefix for legacy PIN popup (default: '')
-#     - pin_entity: Explicit LCM text.* PIN entity ID (default: '')
+#     - doors: List of lock prefixes or sync_status entity IDs (default: [front_door])
+#     - primary_door: Primary lock prefix for Keymaster PIN popup (default: '')
+#     - pin_entity: Explicit Keymaster text.* PIN entity ID (default: '')
 #     - pin_entity_slot: Slot number controlled by pin_entity (default: '', auto-parsed from _code_slot_<N>_ if present)
-#     - event_0_pin_entity: Explicit LCM text.* PIN entity ID for event_0 (default: '')
-#     - event_1_pin_entity: Explicit LCM text.* PIN entity ID for event_1 (default: '')
+#     - event_0_pin_entity: Explicit Keymaster text.* PIN entity ID for event_0 (default: '')
+#     - event_1_pin_entity: Explicit Keymaster text.* PIN entity ID for event_1 (default: '')
 #     - locks: List of lock entity IDs for view badges (default: [])
 #     - batteries: List of battery entity IDs for view badges (default: [])
 #     - show_calendar: Show atomic-calendar-revive section (default: false)

@@ -6,7 +6,7 @@
 #
 # Required integrations and custom cards:
 #   - Rental Control
-#   - Lock Code Manager
+#   - Keymaster
 #   - custom:mushroom-template-card
 #   - custom:mushroom-template-badge
 #   - custom:auto-entities
@@ -16,9 +16,9 @@
 #   - status_title (auto-guest_card): Grid card title (default: Room Status)
 #   - unit_paths (guest_card, auto-guest_card): Map of check_in entity_id to view path (default: {})
 #   - dashboard_path (guest_card, auto-guest_card): Dashboard URL prefix (default: /lovelace)
-#   - doors (current_guest): List of lock prefixes or sync_status/in_sync entity IDs (default: [front_door])
-#   - primary_door (current_guest): Primary lock prefix for legacy PIN popup (default: {doors[0]})
-#   - pin_entity (current_guest): Explicit LCM text.* PIN entity ID (default: '')
+#   - doors (current_guest): List of lock prefixes or sync_status entity IDs (default: [front_door])
+#   - primary_door (current_guest): Primary lock prefix for Keymaster PIN popup (default: {doors[0]})
+#   - pin_entity (current_guest): Explicit Keymaster text.* PIN entity ID (default: '')
 uix_foundries:
   # Macros foundry
   macro_manager:
@@ -241,23 +241,12 @@ uix_foundries:
             {%- set ns = namespace(items=[]) -%}
             {%- if slot -%}
               {%- for lock_sensor in doors -%}
-                {%- if lock_sensor.startswith('binary_sensor.') and states[lock_sensor] is not none -%}
-                  {%- set row = {"entity": lock_sensor, "type": "attribute", "attribute": "sync_status"} -%}
-                  {%- set ns.items = ns.items + [row] -%}
-                {%- elif lock_sensor.startswith('sensor.') and states[lock_sensor] is not none -%}
+                {%- if lock_sensor.startswith('sensor.') and states[lock_sensor] is not none -%}
                   {%- set ns.items = ns.items + [lock_sensor] -%}
                 {%- else -%}
-                  {%- set legacy_sensor = 'sensor.' ~ lock_sensor ~ '_code_slot_' ~ slot ~ '_sync_status' -%}
-                  {%- set slot_in_sync = 'binary_sensor.' ~ lock_sensor ~ '_code_slot_' ~ slot ~ '_in_sync' -%}
-                  {%- set lock_in_sync = 'binary_sensor.' ~ lock_sensor ~ '_in_sync' -%}
-                  {%- if states[legacy_sensor] is not none -%}
-                    {%- set ns.items = ns.items + [legacy_sensor] -%}
-                  {%- elif states[slot_in_sync] is not none -%}
-                    {%- set row = {"entity": slot_in_sync, "type": "attribute", "attribute": "sync_status"} -%}
-                    {%- set ns.items = ns.items + [row] -%}
-                  {%- elif states[lock_in_sync] is not none -%}
-                    {%- set row = {"entity": lock_in_sync, "type": "attribute", "attribute": "sync_status"} -%}
-                    {%- set ns.items = ns.items + [row] -%}
+                  {%- set sync_sensor = 'sensor.' ~ lock_sensor ~ '_code_slot_' ~ slot ~ '_sync_status' -%}
+                  {%- if states[sync_sensor] is not none -%}
+                    {%- set ns.items = ns.items + [sync_sensor] -%}
                   {%- endif -%}
                 {%- endif -%}
               {%- endfor -%}
