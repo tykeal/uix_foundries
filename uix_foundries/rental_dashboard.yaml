@@ -281,47 +281,60 @@ uix_foundries:
               {%- for pat in (bat_excl or []) -%}
                 {%- set ns.excl = ns.excl + [{"entity_id": pat}] -%}
               {%- endfor -%}
+              {%- set bat_filter = {
+                "include": [
+                  {
+                    "integration": "battery_notes",
+                    "domain": "sensor",
+                    "attributes": {"device_class": "battery"},
+                    "state": "<= " ~ safe_bat_thresh
+                  },
+                  {
+                    "integration": "battery_notes",
+                    "domain": "sensor",
+                    "attributes": {"device_class": "battery"},
+                    "state": "unknown"
+                  },
+                  {
+                    "integration": "battery_notes",
+                    "domain": "sensor",
+                    "attributes": {"device_class": "battery"},
+                    "state": "unavailable"
+                  }
+                ],
+                "exclude": ns.excl
+              } -%}
               {%- set bat_card = {
                 "type": "custom:uix-forge",
                 "forge": {
                   "mold": "card",
-                  "hidden": "{{" ~ " (uixForge.entities['low_batteries'] | default([], true)) | count == 0 " ~ "}}",
                   "sparks": [
                     {
                       "type": "entities",
                       "id": "low_batteries",
-                      "path": "/entities",
-                      "filter": {
-                        "include": [
-                          {
-                            "integration": "battery_notes",
-                            "domain": "sensor",
-                            "attributes": {"device_class": "battery"},
-                            "state": "<= " ~ safe_bat_thresh
-                          },
-                          {
-                            "integration": "battery_notes",
-                            "domain": "sensor",
-                            "attributes": {"device_class": "battery"},
-                            "state": "unknown"
-                          },
-                          {
-                            "integration": "battery_notes",
-                            "domain": "sensor",
-                            "attributes": {"device_class": "battery"},
-                            "state": "unavailable"
-                          }
-                        ],
-                        "exclude": ns.excl
-                      }
+                      "filter": bat_filter
                     }
                   ]
                 },
                 "element": {
-                  "type": "custom:battery-state-card",
-                  "title": "Low Batteries",
-                  "secondary_info": "{attributes.battery_type_and_quantity}",
-                  "entities": []
+                  "type": "custom:uix-forge",
+                  "forge": {
+                    "mold": "card",
+                    "hidden": "{{" ~ " (uixForge.entities['low_batteries'] | default([], true)) | count == 0 " ~ "}}",
+                    "sparks": [
+                      {
+                        "type": "entities",
+                        "path": "/entities",
+                        "filter": bat_filter
+                      }
+                    ]
+                  },
+                  "element": {
+                    "type": "custom:battery-state-card",
+                    "title": "Low Batteries",
+                    "secondary_info": "{attributes.battery_type_and_quantity}",
+                    "entities": []
+                  }
                 }
               } -%}
               {%- set ns.sec1_cards = ns.sec1_cards + [bat_card] -%}
