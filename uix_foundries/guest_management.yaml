@@ -14,6 +14,8 @@
 #
 # Configurable billets:
 #   - status_title (auto-guest_card): Grid card title (default: Room Status)
+#   - unit_paths (guest_card, auto-guest_card): Map of check_in entity_id to view path (default: {})
+#   - dashboard_path (guest_card, auto-guest_card): Dashboard URL prefix (default: /lovelace)
 #   - doors (current_guest): List of lock prefixes or sync_status/in_sync entity IDs (default: [front_door])
 #   - primary_door (current_guest): Primary lock prefix for legacy PIN popup (default: {doors[0]})
 #   - pin_entity (current_guest): Explicit LCM text.* PIN entity ID (default: '')
@@ -120,6 +122,9 @@ uix_foundries:
     foundry: macro_manager
     forge:
       mold: card
+      billets:
+        unit_paths: {}
+        dashboard_path: ""
     element:
       type: custom:mushroom-template-card
       primary: >-
@@ -137,7 +142,12 @@ uix_foundries:
         columns: full
       tap_action:
         action: navigate
-        navigation_path: /lovelace/{{ (state_attr(config.entity, 'friendly_name') or config.entity) | slugify }}
+        navigation_path: >-
+          {%- set prefix = (dashboard_path or '/lovelace').rstrip('/') -%}
+          {%- set upath = unit_paths.get(config.entity) if unit_paths is mapping else none -%}
+          {%- set fallback = (state_attr(config.entity, 'friendly_name') or config.entity) | slugify -%}
+          {%- set target = upath if upath else fallback -%}
+          {{ prefix ~ '/' ~ target.lstrip('/') }}
 
   # Guest badge
   guest_badge:
@@ -156,6 +166,8 @@ uix_foundries:
     forge:
       billets:
         status_title: Room Status
+        unit_paths: {}
+        dashboard_path: ""
       mold: card
     element:
       card:
@@ -171,6 +183,10 @@ uix_foundries:
             options:
               type: custom:uix-forge
               foundry: guest_card
+              forge:
+                billets:
+                  unit_paths: "{{ unit_paths }}"
+                  dashboard_path: "{{ dashboard_path }}"
               element:
                 entity: this.entity_id
       show_empty: true

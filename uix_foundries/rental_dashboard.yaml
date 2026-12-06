@@ -27,8 +27,12 @@
 #
 # Configurable billets:
 #   rental_unit_subview:
+#     Note: When using rental_unit_subview as a standalone view strategy, Home
+#     Assistant reads `path` and `subview` from the outer view entry alongside
+#     `strategy:`, so set both on the outer view config. `rental_property_dashboard`
+#     generates `path` and `subview` for each unit view automatically.
 #     - title: View title (default: Unit)
-#     - path: View URL path (default: derived from check_in_entity or title)
+#     - path: View URL path for dashboard generation (default: derived from check_in_entity or title)
 #     - icon: View icon (default: '')
 #     - check_in_entity: Rental Control check-in sensor entity ID (default: '')
 #     - event_0_entity: Override for event_0 sensor entity ID (default: '')
@@ -37,6 +41,8 @@
 #     - doors: List of lock prefixes or sync_status/in_sync entities (default: [front_door])
 #     - primary_door: Primary lock prefix for legacy PIN popup (default: '')
 #     - pin_entity: Explicit LCM text.* PIN entity ID (default: '')
+#     - event_0_pin_entity: Explicit LCM text.* PIN entity ID for event_0 (default: '')
+#     - event_1_pin_entity: Explicit LCM text.* PIN entity ID for event_1 (default: '')
 #     - locks: List of lock entity IDs for view badges (default: [])
 #     - batteries: List of battery entity IDs for view badges (default: [])
 #     - show_calendar: Show atomic-calendar-revive section (default: false)
@@ -46,6 +52,8 @@
 #     - title: View title (default: Property Overview)
 #     - check_in_pattern: Entity ID glob for auto-guest_card (default: sensor.*_check_in)
 #     - status_title: Title for guest status grid card (default: Room Status)
+#     - dashboard_path: Dashboard URL prefix for guest card navigation (default: /lovelace)
+#     - unit_paths: Map of check_in entity_id to unit view path (default: {})
 #     - weather_entity: Weather entity ID for clock-weather-card (default: '')
 #     - show_horizon: Show horizon-card (default: true)
 #     - show_batteries: Show low batteries card (default: true)
@@ -97,6 +105,7 @@ uix_foundries:
               {%- set guest = {
                 "type": "custom:uix-forge",
                 "foundry": "guest_badge",
+                "entity": check_in,
                 "element": {"entity": check_in}
               } -%}
               {%- set ns.items = ns.items + [guest] -%}
@@ -112,24 +121,51 @@ uix_foundries:
             - unit_doors
             - p_door
             - p_ent
+            - ev0_p_ent
+            - ev1_p_ent
             - show_cal
             - cal_days
             - cal_title
           template: |-
             {%- set safe_title = view_title or "Unit" -%}
             {%- set safe_doors = unit_doors or [] -%}
-            {%- set safe_cal_days = cal_days or 45 -%}
-            {%- set resolved_ev0 = ev0 if ev0 else (get_event_num(check_in, 0) | trim if check_in else '') -%}
-            {%- set resolved_ev1 = ev1 if ev1 else (get_event_num(check_in, 1) | trim if check_in else '') -%}
+            {%- set safe_cal_days = cal_days if cal_days is not none else 45 -%}
+            {%- set raw_ev0 = ev0 if ev0 else (get_event_num(check_in, 0) | trim if check_in else '') -%}
+            {%- set raw_ev1 = ev1 if ev1 else (get_event_num(check_in, 1) | trim if check_in else '') -%}
+            {%- set resolved_ev0 = raw_ev0 if (raw_ev0 and (ev0 or states[raw_ev0] is not none)) else '' -%}
+            {%- set resolved_ev1 = raw_ev1 if (raw_ev1 and (ev1 or states[raw_ev1] is not none)) else '' -%}
             {%- set resolved_cal = cal_ent if cal_ent else (get_calendar(check_in) | trim if check_in else '') -%}
-            {%- set guest_billets = {"doors": safe_doors} -%}
-            {%- if p_door -%}
-              {%- set _ = guest_billets.update({"primary_door": p_door}) -%}
-            {%- elif not safe_doors -%}
-              {%- set _ = guest_billets.update({"primary_door": ""}) -%}
+            {%- set resolved_p_door = p_door if p_door else (safe_doors[0] if safe_doors else "") -%}
+            {%- set ev0_pin = ev0_p_ent or p_ent -%}
+            {%- set ev0_slot = state_attr(resolved_ev0, 'slot_number') if resolved_ev0 else none -%}
+            {%- set ev1_slot = state_attr(resolved_ev1, 'slot_number') if resolved_ev1 else none -%}
+            {%- set same_slot = (not resolved_ev0) or (
+              ev0_slot is not none and ev1_slot is not none and ev0_slot == ev1_slot
+            ) -%}
+            {%- set ev1_pin = ev1_p_ent if ev1_p_ent else (p_ent if (p_ent and same_slot) else '') -%}
+            {%- if ev0_pin -%}
+              {%- set guest_billets_ev0 = {
+                "doors": safe_doors,
+                "primary_door": resolved_p_door,
+                "pin_entity": ev0_pin
+              } -%}
+            {%- else -%}
+              {%- set guest_billets_ev0 = {
+                "doors": safe_doors,
+                "primary_door": resolved_p_door
+              } -%}
             {%- endif -%}
-            {%- if p_ent -%}
-              {%- set _ = guest_billets.update({"pin_entity": p_ent}) -%}
+            {%- if ev1_pin -%}
+              {%- set guest_billets_ev1 = {
+                "doors": safe_doors,
+                "primary_door": resolved_p_door,
+                "pin_entity": ev1_pin
+              } -%}
+            {%- else -%}
+              {%- set guest_billets_ev1 = {
+                "doors": safe_doors,
+                "primary_door": resolved_p_door
+              } -%}
             {%- endif -%}
             {%- set ns = namespace(sections=[]) -%}
             {%- if resolved_ev0 -%}
@@ -140,7 +176,7 @@ uix_foundries:
                     "type": "custom:uix-forge",
                     "foundry": "current_guest",
                     "entity": resolved_ev0,
-                    "forge": {"billets": guest_billets}
+                    "forge": {"billets": guest_billets_ev0}
                   }
                 ]
               } -%}
@@ -154,7 +190,7 @@ uix_foundries:
                     "type": "custom:uix-forge",
                     "foundry": "current_guest",
                     "entity": resolved_ev1,
-                    "forge": {"billets": guest_billets}
+                    "forge": {"billets": guest_billets_ev1}
                   }
                 ]
               } -%}
@@ -170,7 +206,7 @@ uix_foundries:
                   {
                     "type": "custom:atomic-calendar-revive",
                     "name": resolved_cal_title,
-                    "entity": resolved_cal,
+                    "entities": [resolved_cal],
                     "maxDaysToShow": safe_cal_days
                   }
                 ]
@@ -189,11 +225,15 @@ uix_foundries:
             - bat_excl
             - lock_ents
             - lock_hdr
+            - dash_path
+            - unit_path_map
           template: |-
             {%- set safe_check_in_pat = check_in_pat or "sensor.*_check_in" -%}
             {%- set safe_stat_title = stat_title or "Room Status" -%}
             {%- set safe_bat_thresh = bat_thresh if bat_thresh is not none else 50 -%}
             {%- set safe_lock_hdr = lock_hdr or "Lock States" -%}
+            {%- set safe_dash_path = dash_path or "" -%}
+            {%- set safe_unit_paths = unit_path_map if unit_path_map is mapping else {} -%}
             {%- set ns = namespace(sections=[], sec1_cards=[], sec3_cards=[], excl=[]) -%}
             {%- if inc_batteries -%}
               {%- for pat in (bat_excl or []) -%}
@@ -237,7 +277,13 @@ uix_foundries:
               "type": "custom:uix-forge",
               "foundry": "auto-guest_card",
               "entity": safe_check_in_pat,
-              "forge": {"billets": {"status_title": safe_stat_title}}
+              "forge": {
+                "billets": {
+                  "status_title": safe_stat_title,
+                  "dashboard_path": safe_dash_path,
+                  "unit_paths": safe_unit_paths
+                }
+              }
             } -%}
             {%- set ns.sec1_cards = ns.sec1_cards + [guest_card] -%}
             {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec1_cards}] -%}
@@ -294,6 +340,8 @@ uix_foundries:
           - front_door
         primary_door: ""
         pin_entity: ""
+        event_0_pin_entity: ""
+        event_1_pin_entity: ""
         locks: []
         batteries: []
         show_calendar: false
@@ -320,6 +368,8 @@ uix_foundries:
           doors,
           primary_door,
           pin_entity,
+          event_0_pin_entity,
+          event_1_pin_entity,
           show_calendar,
           calendar_days,
           calendar_title
@@ -334,6 +384,8 @@ uix_foundries:
         title: Property Overview
         check_in_pattern: "sensor.*_check_in"
         status_title: Room Status
+        dashboard_path: ""
+        unit_paths: {}
         weather_entity: ""
         show_horizon: true
         show_batteries: true
@@ -355,7 +407,9 @@ uix_foundries:
           battery_threshold,
           battery_exclude,
           lock_entities,
-          lock_title
+          lock_title,
+          dashboard_path,
+          unit_paths
         ) }}
 
   # Full rental property dashboard (overview + unit subviews)
@@ -379,7 +433,19 @@ uix_foundries:
             - unit_list
           template: |-
             {%- set ov = ov_cfg or {} -%}
-            {%- set safe_def_cal_days = def_cal_days or 45 -%}
+            {%- set safe_def_cal_days = def_cal_days if def_cal_days is not none else 45 -%}
+            {%- set path_ns = namespace(items=[]) -%}
+            {%- for unit in (unit_list or []) -%}
+              {%- set u_title = unit.get("title") or "Unit" -%}
+              {%- set u_check_in = unit.get("check_in_entity") or "" -%}
+              {%- if u_check_in -%}
+                {%- set u_path = (unit.get("path") or "") or (
+                  u_check_in | regex_replace('^sensor\.', '')
+                ) -%}
+                {%- set path_ns.items = path_ns.items + [[u_check_in, u_path]] -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {%- set resolved_unit_paths = ov.get("unit_paths") or dict(path_ns.items) -%}
             {%- set ov_sections = build_overview_sections(
               ov.get("check_in_pattern") or "sensor.*_check_in",
               ov.get("status_title") or "Room Status",
@@ -389,7 +455,9 @@ uix_foundries:
               ov.get("battery_threshold") if ov.get("battery_threshold") is not none else 50,
               ov.get("battery_exclude") or [],
               ov.get("lock_entities") or [],
-              ov.get("lock_title") or "Lock States"
+              ov.get("lock_title") or "Lock States",
+              ov.get("dashboard_path") or "",
+              resolved_unit_paths
             ) | from_json -%}
             {%- set ov_view = {
               "type": "sections",
@@ -406,8 +474,9 @@ uix_foundries:
                 if u_check_in else (u_title | slugify)
               ) -%}
               {%- set u_icon = unit.get("icon") or "" -%}
+              {%- set unit_doors = unit.get("doors") if "doors" in unit else ["front_door"] -%}
               {%- set u_doors_ns = namespace(items=[]) -%}
-              {%- for d in (shared_doors or []) + (unit.get("doors") or []) -%}
+              {%- for d in (shared_doors or []) + (unit_doors or []) -%}
                 {%- if d not in u_doors_ns.items -%}
                   {%- set u_doors_ns.items = u_doors_ns.items + [d] -%}
                 {%- endif -%}
@@ -426,21 +495,33 @@ uix_foundries:
                 u_doors_ns.items,
                 unit.get("primary_door") or "",
                 unit.get("pin_entity") or "",
+                unit.get("event_0_pin_entity") or "",
+                unit.get("event_1_pin_entity") or "",
                 unit.get("show_calendar") if unit.get("show_calendar") is not none else def_show_cal,
-                unit.get("calendar_days") or safe_def_cal_days,
+                unit.get("calendar_days") if unit.get("calendar_days") is not none else safe_def_cal_days,
                 unit.get("calendar_title") or ""
               ) | from_json -%}
-              {%- set u_view = {
-                "type": "sections",
-                "max_columns": 4,
-                "subview": true,
-                "title": u_title,
-                "path": u_path,
-                "badges": u_badges,
-                "sections": u_sections
-              } -%}
               {%- if u_icon -%}
-                {%- set _ = u_view.update({"icon": u_icon}) -%}
+                {%- set u_view = {
+                  "type": "sections",
+                  "max_columns": 4,
+                  "subview": true,
+                  "title": u_title,
+                  "path": u_path,
+                  "icon": u_icon,
+                  "badges": u_badges,
+                  "sections": u_sections
+                } -%}
+              {%- else -%}
+                {%- set u_view = {
+                  "type": "sections",
+                  "max_columns": 4,
+                  "subview": true,
+                  "title": u_title,
+                  "path": u_path,
+                  "badges": u_badges,
+                  "sections": u_sections
+                } -%}
               {%- endif -%}
               {%- set ns.views = ns.views + [u_view] -%}
             {%- endfor -%}
