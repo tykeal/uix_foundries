@@ -64,6 +64,7 @@
 #   rental_property_dashboard:
 #     - overview: Dict overriding rental_overview_view billet defaults (default: {})
 #     - common_doors: Shared door prefixes/entities prepended to each unit (default: [])
+#     - primary_door: Dashboard-level default primary door prefix for PIN navigation (default: '')
 #     - show_calendar: Dashboard-level default for unit calendar sections (default: false)
 #     - calendar_days: Dashboard-level default for unit calendar days (default: 45)
 #     - units: List of unit config dicts matching rental_unit_subview billets (default: [])
@@ -499,6 +500,7 @@ uix_foundries:
       billets:
         overview: {}
         common_doors: []
+        primary_door: ""
         show_calendar: false
         calendar_days: 45
         units: []
@@ -507,6 +509,7 @@ uix_foundries:
           params:
             - ov_cfg
             - shared_doors
+            - def_primary_door
             - def_show_cal
             - def_cal_days
             - unit_list
@@ -580,9 +583,9 @@ uix_foundries:
                   {%- set u_doors_ns.items = u_doors_ns.items + [d] -%}
                 {%- endif -%}
               {%- endfor -%}
-              {%- set p_door_ns = namespace(val=unit.get("primary_door") or "") -%}
+              {%- set p_door_ns = namespace(val=(unit.get("primary_door") or def_primary_door or "")) -%}
               {%- if not p_door_ns.val -%}
-                {%- for d in (unit_doors or []) + (shared_doors or []) -%}
+                {%- for d in u_doors_ns.items -%}
                   {%- if not p_door_ns.val and not (
                     d.startswith("sensor.") or d.startswith("binary_sensor.")
                   ) -%}
@@ -641,6 +644,7 @@ uix_foundries:
         {{ build_dashboard_views(
           overview,
           common_doors,
+          primary_door,
           show_calendar,
           calendar_days,
           units
