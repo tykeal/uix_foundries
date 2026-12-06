@@ -9,8 +9,8 @@
 #   - Keymaster
 #   - custom:mushroom-template-card
 #   - custom:mushroom-template-badge
-#   - custom:auto-entities
 #   - browser_mod
+#   - UIX >= 9.2.0 (for entities spark)
 #
 # Configurable billets:
 #   - status_title (auto-guest_card): Grid card title (default: Room Status)
@@ -169,30 +169,30 @@ uix_foundries:
         unit_paths: {}
         dashboard_path: ""
       mold: card
+      sparks:
+        - type: entities
+          path: /cards
+          element:
+            type: custom:uix-forge
+            foundry: guest_card
+            forge:
+              billets:
+                unit_paths: "{{ unit_paths }}"
+                dashboard_path: "{{ dashboard_path }}"
+            element: {}
+          entity_path: /element/entity
+          filter:
+            include:
+              - entity_id: "{{ config.entity }}"
+            exclude: []
+          sort:
+            method: name
     element:
-      card:
-        columns: 1
-        square: false
-        title: "{{ status_title }}"
-        type: grid
-      card_param: cards
-      filter:
-        exclude: []
-        include:
-          - entity_id: "{{ config.entity }}"
-            options:
-              type: custom:uix-forge
-              foundry: guest_card
-              forge:
-                billets:
-                  unit_paths: "{{ unit_paths }}"
-                  dashboard_path: "{{ dashboard_path }}"
-              element:
-                entity: this.entity_id
-      show_empty: true
-      sort:
-        method: name
-      type: custom:auto-entities
+      type: grid
+      columns: 1
+      square: false
+      title: "{{ status_title }}"
+      cards: []
 
   # Guest information card
   current_guest:

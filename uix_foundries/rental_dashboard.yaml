@@ -17,13 +17,12 @@
 #   - Battery Notes (optional, for low batteries)
 #   - custom:mushroom-template-card
 #   - custom:mushroom-template-badge
-#   - custom:auto-entities
 #   - custom:battery-state-card
 #   - custom:horizon-card
 #   - custom:clock-weather-card
 #   - custom:atomic-calendar-revive (optional)
 #   - browser_mod
-#   - UIX >= 9.2.0 (for mold: strategy)
+#   - UIX >= 9.2.0 (for mold: strategy, entities spark)
 #
 # Configurable billets:
 #   rental_unit_subview:
@@ -60,7 +59,7 @@
 #     - show_batteries: Show low batteries card (default: true)
 #     - battery_threshold: Low battery percentage threshold (default: 50)
 #     - battery_exclude: List of entity_id patterns to exclude (default: [])
-#     - lock_entities: Explicit list of lock entities; empty uses auto-entities (default: [])
+#     - lock_entities: Explicit list of lock entities; empty discovers all lock entities (default: [])
 #     - lock_title: Title for lock states card (default: Lock States)
 #   rental_property_dashboard:
 #     - overview: Dict overriding rental_overview_view billet defaults (default: {})
@@ -280,39 +279,48 @@ uix_foundries:
             {%- set ns = namespace(sections=[], sec1_cards=[], sec3_cards=[], excl=[]) -%}
             {%- if inc_batteries -%}
               {%- for pat in (bat_excl or []) -%}
-                {%- set ns.excl = ns.excl + [{"options": {}, "entity_id": pat}] -%}
+                {%- set ns.excl = ns.excl + [{"entity_id": pat}] -%}
               {%- endfor -%}
               {%- set bat_card = {
-                "type": "custom:auto-entities",
-                "card": {
+                "type": "custom:uix-forge",
+                "forge": {
+                  "mold": "card",
+                  "sparks": [
+                    {
+                      "type": "entities",
+                      "path": "/entities",
+                      "filter": {
+                        "include": [
+                          {
+                            "integration": "battery_notes",
+                            "domain": "sensor",
+                            "attributes": {"device_class": "battery"},
+                            "state": "<= " ~ safe_bat_thresh
+                          },
+                          {
+                            "integration": "battery_notes",
+                            "domain": "sensor",
+                            "attributes": {"device_class": "battery"},
+                            "state": "unknown"
+                          },
+                          {
+                            "integration": "battery_notes",
+                            "domain": "sensor",
+                            "attributes": {"device_class": "battery"},
+                            "state": "unavailable"
+                          }
+                        ],
+                        "exclude": ns.excl
+                      }
+                    }
+                  ]
+                },
+                "element": {
                   "type": "custom:battery-state-card",
                   "title": "Low Batteries",
-                  "secondary_info": "{attributes.battery_type_and_quantity}"
-                },
-                "filter": {
-                  "include": [
-                    {
-                      "integration": "battery_notes",
-                      "domain": "sensor",
-                      "attributes": {"device_class": "battery"},
-                      "state": "<= " ~ safe_bat_thresh
-                    },
-                    {
-                      "integration": "battery_notes",
-                      "domain": "sensor",
-                      "attributes": {"device_class": "battery"},
-                      "state": "unknown"
-                    },
-                    {
-                      "integration": "battery_notes",
-                      "domain": "sensor",
-                      "attributes": {"device_class": "battery"},
-                      "state": "unavailable"
-                    }
-                  ],
-                  "exclude": ns.excl
-                },
-                "show_empty": false
+                  "secondary_info": "{attributes.battery_type_and_quantity}",
+                  "entities": []
+                }
               } -%}
               {%- set ns.sec1_cards = ns.sec1_cards + [bat_card] -%}
             {%- endif -%}
@@ -339,17 +347,27 @@ uix_foundries:
               } -%}
             {%- else -%}
               {%- set lock_card = {
-                "type": "custom:auto-entities",
-                "card": {
+                "type": "custom:uix-forge",
+                "forge": {
+                  "mold": "card",
+                  "sparks": [
+                    {
+                      "type": "entities",
+                      "path": "/entities",
+                      "filter": {
+                        "include": [{"domain": "lock"}],
+                        "exclude": []
+                      },
+                      "sort": {"numeric": false, "method": "friendly_name"}
+                    }
+                  ]
+                },
+                "element": {
                   "type": "entities",
                   "title": safe_lock_hdr,
-                  "state_color": true
-                },
-                "filter": {
-                  "include": [{"domain": "lock"}],
-                  "exclude": []
-                },
-                "sort": {"method": "friendly_name"}
+                  "state_color": true,
+                  "entities": []
+                }
               } -%}
             {%- endif -%}
             {%- set ns.sections = ns.sections + [{"type": "grid", "cards": [lock_card]}] -%}
