@@ -14,8 +14,9 @@
 #
 # Configurable billets:
 #   - status_title (auto-guest_card): Grid card title (default: Room Status)
-#   - doors (current_guest): List of lock entity prefixes (default: [front_door])
-#   - primary_door (current_guest): Primary lock prefix for PIN popup (default: {doors[0]})
+#   - doors (current_guest): List of lock prefixes or sync_status/in_sync entity IDs (default: [front_door])
+#   - primary_door (current_guest): Primary lock prefix for legacy PIN popup (default: {doors[0]})
+#   - pin_entity (current_guest): Explicit LCM text.* PIN entity ID (default: '')
 uix_foundries:
   # Macros foundry
   macro_manager:
@@ -25,10 +26,10 @@ uix_foundries:
           params:
             - entity_id
           template: >-
-            {%- set event_side = entity_id.split('.') | last -%} {%- set no_ending =
-            event_side | regex_replace('_(event_.*|check_in)$', '') -%} {%- set
-            no_rc = no_ending | regex_replace('_?rental_control_?', '') -%} {{ no_rc
-            }}
+            {%- set event_side = entity_id.split('.') | last -%}
+            {%- set no_ending = event_side | regex_replace('_(event_\d+|check_in)$', '') -%}
+            {%- set no_rc = no_ending | regex_replace('(^rental_control_|_rental_control$)', '') -%}
+            {{ no_rc }}
         get_checkin_icon:
           params:
             - entity_id
@@ -200,18 +201,45 @@ uix_foundries:
           template: >-
             {%- set slot = state_attr(entity_id, 'slot_number') -%}
             {%- if slot is not none and slot != '' -%}{{ slot }}{%- endif -%}
+        get_pin_entity:
+          params:
+            - entity_id
+          template: >-
+            {%- set slot = code_slot(entity_id) -%}
+            {%- if pin_entity and states[pin_entity] is not none -%}
+              {{ pin_entity }}
+            {%- elif slot and primary_door -%}
+              {%- set legacy = 'text.' ~ primary_door ~ '_code_slot_' ~ slot ~ '_pin' -%}
+              {%- if states[legacy] is not none -%}{{ legacy }}{%- endif -%}
+            {%- endif -%}
         sync_status:
           params:
             - entity_id
           template: |-
             {%- set slot = code_slot(entity_id) -%}
-            {%- if slot -%}
-              [{%- for lock_sensor in doors -%}
-                {{ "," if not loop.first }}"sensor.{{ lock_sensor }}_code_slot_{{ slot }}_sync_status"
-              {%- endfor -%}]
-            {%- else -%}
-              []
-            {%- endif -%}
+            {%- set ns = namespace(items=[]) -%}
+            {%- for lock_sensor in doors -%}
+              {%- if lock_sensor.startswith('binary_sensor.') and states[lock_sensor] is not none -%}
+                {%- set row = {"entity": lock_sensor, "type": "attribute", "attribute": "sync_status"} -%}
+                {%- set ns.items = ns.items + [row] -%}
+              {%- elif lock_sensor.startswith('sensor.') and states[lock_sensor] is not none -%}
+                {%- set ns.items = ns.items + [lock_sensor] -%}
+              {%- elif slot -%}
+                {%- set legacy_sensor = 'sensor.' ~ lock_sensor ~ '_code_slot_' ~ slot ~ '_sync_status' -%}
+                {%- set slot_in_sync = 'binary_sensor.' ~ lock_sensor ~ '_code_slot_' ~ slot ~ '_in_sync' -%}
+                {%- set lock_in_sync = 'binary_sensor.' ~ lock_sensor ~ '_in_sync' -%}
+                {%- if states[legacy_sensor] is not none -%}
+                  {%- set ns.items = ns.items + [legacy_sensor] -%}
+                {%- elif states[slot_in_sync] is not none -%}
+                  {%- set row = {"entity": slot_in_sync, "type": "attribute", "attribute": "sync_status"} -%}
+                  {%- set ns.items = ns.items + [row] -%}
+                {%- elif states[lock_in_sync] is not none -%}
+                  {%- set row = {"entity": lock_in_sync, "type": "attribute", "attribute": "sync_status"} -%}
+                  {%- set ns.items = ns.items + [row] -%}
+                {%- endif -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {{ ns.items | tojson }}
         reservation_type:
           params:
             - entity_id
@@ -222,6 +250,7 @@ uix_foundries:
         doors:
           - front_door
         primary_door: "{doors[0]}"
+        pin_entity: ""
     element_base:
       type: vertical-stack
     element:
@@ -286,18 +315,14 @@ uix_foundries:
           color: "{{ state_color(config.entity) }}"
           tap_action:
             action: >-
-              {%- if code_slot(config.entity) and primary_door -%}fire-dom-event{%- else -%}none{%- endif -%}
+              {%- if get_pin_entity(config.entity) -%}fire-dom-event{%- else -%}none{%- endif -%}
             browser_mod:
               service: browser_mod.more_info
               data:
                 large: false
                 ignore_popup_card: false
                 close: false
-                entity: >-
-                  {%- set slot = code_slot(config.entity) -%}
-                  {%- if slot and primary_door -%}
-                    text.{{ primary_door }}_code_slot_{{ slot }}_pin
-                  {%- endif -%}
+                entity: "{{ get_pin_entity(config.entity) }}"
           icon_tap_action:
             action: none
         - type: heading
