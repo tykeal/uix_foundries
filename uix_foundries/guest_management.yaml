@@ -87,6 +87,9 @@ uix_foundries:
             {%- set rc = rc_id(entity_id) -%}
             {%- set calendar = "calendar.rental_control_" ~ rc ~ "_guests" -%}
             {%- if states[calendar] is none -%}
+              {%- set calendar = "calendar.rental_control_" ~ rc -%}
+            {%- endif -%}
+            {%- if states[calendar] is none -%}
               {%- set calendar = "calendar." ~ rc ~ "_rental_control_guests" -%}
             {%- endif -%}
             {%- if states[calendar] is none -%}
