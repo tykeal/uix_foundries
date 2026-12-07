@@ -71,7 +71,7 @@ Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) found
 | `rental_overview_view` | `strategy` | Property overview sections view (`type: sections`, `max_columns: 4`) with low batteries, room status, locks, horizon, and weather. |
 | `rental_property_dashboard` | `strategy` | Complete multi-view dashboard generating an overview view and unit subviews from a single configuration. |
 
-> **Note:** When using `rental_unit_subview` as a standalone view strategy, Home Assistant reads `path` and `subview` from the outer view entry alongside `strategy:`. Set both `path` and `subview: true` on the outer view configuration. `rental_property_dashboard` sets `path` and `subview: true` for each unit view on its own.
+> **Note:** When using `rental_unit_subview` as a standalone view strategy, Home Assistant reads `title`, `path`, `subview`, and `icon` (if used) from the outer view entry alongside `strategy:`. Set `title`, `path`, and `subview: true` (and `icon` if used) on the outer view configuration; without `title`, the dashboard editor shows "Unnamed view". `rental_property_dashboard` sets `title`, `path`, and `subview: true` for each unit view on its own.
 
 **Key billets:**
 
@@ -158,7 +158,7 @@ Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) found
 | `outside_view` | `strategy` | Sections view (`type: sections`, `max_columns: 4`) for weather, AQI gauge, OpenSprinkler, and exterior lights. |
 | `entry_view` | `strategy` | Sections view (`type: sections`, `max_columns: 4`) for entryway entities and an optional thermostat card. |
 
-> **Note:** When using any of these view strategies as a standalone view entry, Home Assistant reads `path`, `title`, and `icon` from the outer view entry alongside `strategy:`. Set them on the outer view configuration as well.
+> **Note:** When using any of these view strategies as a standalone view entry, Home Assistant reads `title`, `path`, and `icon` from the outer view entry alongside `strategy:`. Set them on the outer view configuration as well; without `title`, the dashboard editor shows "Unnamed view".
 
 **Key billets:**
 
@@ -218,11 +218,13 @@ forge:
 
 ### 2. Standalone View Strategy (`rental_unit_subview`)
 
-Place `path` and `subview: true` on the outer view entry alongside `strategy:`:
+Place `title`, `path`, `subview: true`, and `icon` (if used) on the outer view entry alongside `strategy:`:
 
 ```yaml
 views:
-  - path: unit-a
+  - title: Unit A
+    path: unit-a
+    icon: mdi:home
     subview: true
     strategy:
       type: custom:uix-forge

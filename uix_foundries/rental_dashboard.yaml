@@ -35,9 +35,11 @@
 # Configurable billets:
 #   rental_unit_subview:
 #     Note: When using rental_unit_subview as a standalone view strategy, Home
-#     Assistant reads `path` and `subview` from the outer view entry alongside
-#     `strategy:`, so set both on the outer view config. `rental_property_dashboard`
-#     generates `path` and `subview` for each unit view automatically.
+#     Assistant reads `title`, `path`, `subview`, and `icon` (if used) from the
+#     outer view entry alongside `strategy:`, so set them on the outer view
+#     config (without `title`, the dashboard editor shows "Unnamed view").
+#     `rental_property_dashboard` generates `title`, `path`, and `subview` for
+#     each unit view automatically.
 #     - title: View title (default: Unit)
 #     - path: View URL path for dashboard generation (default: derived from check_in_entity or title)
 #     - icon: View icon (default: '')

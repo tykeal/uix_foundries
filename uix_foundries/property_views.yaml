@@ -17,9 +17,9 @@
 #   - custom:opensprinkler-card (optional, when outside_view uses opensprinkler_device)
 #
 # Note: When using any of these view strategies as a standalone view entry in a
-# Lovelace dashboard, Home Assistant reads `path`, `title`, and `icon` from the
+# Lovelace dashboard, Home Assistant reads `title`, `path`, and `icon` from the
 # outer view configuration alongside `strategy:`, so set them on the outer view
-# entry as well.
+# entry as well (without `title`, the dashboard editor shows "Unnamed view").
 #
 # Configurable billets:
 #   garage_hvac_view:
