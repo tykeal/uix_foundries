@@ -521,10 +521,6 @@ uix_foundries:
               } -%}
             {%- endif -%}
             {%- if is_house -%}
-              {%- if waste_enabled -%}
-                {%- set ns.sec1_cards = ns.sec1_cards + [waste_card] -%}
-              {%- endif -%}
-              {%- set ns.sec1_cards = ns.sec1_cards + [guest_card] -%}
               {%- if hvac_enabled and inc_batteries -%}
                 {%- set ns.sec1_cards = ns.sec1_cards + [{
                   "type": "horizontal-stack",
@@ -535,6 +531,10 @@ uix_foundries:
               {%- elif inc_batteries -%}
                 {%- set ns.sec1_cards = ns.sec1_cards + [bat_card] -%}
               {%- endif -%}
+              {%- if waste_enabled -%}
+                {%- set ns.sec1_cards = ns.sec1_cards + [waste_card] -%}
+              {%- endif -%}
+              {%- set ns.sec1_cards = ns.sec1_cards + [guest_card] -%}
               {%- set ns.sec1_cards = ns.sec1_cards + [lock_card] -%}
               {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec1_cards}] -%}
               {%- if inc_horizon -%}
