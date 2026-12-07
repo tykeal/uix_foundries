@@ -47,29 +47,32 @@ uix_foundries:
         min: 0
         max: 500
         needle: true
+    element_base:
+      type: vertical-stack
     element:
-      type: gauge
-      entity: "{{ config.entity or entity }}"
-      name: >-
-        {{ name_prefix ~ (state_attr(config.entity or entity, attribute) or
-        'Unknown') }}
-      needle: "{{ needle }}"
-      unit: AQI
-      min: "{{ min }}"
-      max: "{{ max }}"
-      segments:
-        - from: 0
-          color: rgba(0, 255, 0, .75)
-        - from: 51
-          color: rgba(255, 255, 0, .75)
-        - from: 101
-          color: rgba(255, 126, 0, .75)
-        - from: 151
-          color: rgba(255, 0, 0, .75)
-        - from: 201
-          color: rgba(143, 63, 151, .75)
-        - from: 301
-          color: rgba(126, 0, 35, .75)
+      cards: |-
+        {%- set target = config.entity or entity -%}
+        {{
+          [
+            {
+              "type": "gauge",
+              "entity": target,
+              "name": name_prefix ~ (state_attr(target, attribute) or "Unknown"),
+              "needle": needle | bool,
+              "unit": "AQI",
+              "min": min | int(0),
+              "max": max | int(500),
+              "segments": [
+                {"from": 0, "color": "rgba(0, 255, 0, .75)"},
+                {"from": 51, "color": "rgba(255, 255, 0, .75)"},
+                {"from": 101, "color": "rgba(255, 126, 0, .75)"},
+                {"from": 151, "color": "rgba(255, 0, 0, .75)"},
+                {"from": 201, "color": "rgba(143, 63, 151, .75)"},
+                {"from": 301, "color": "rgba(126, 0, 35, .75)"}
+              ]
+            }
+          ] | tojson
+        }}
 
   # Conditional HVAC filter days-left card with tap-to-reset confirmation
   hvac_filter_card:
@@ -108,8 +111,9 @@ uix_foundries:
         yard_debris_entity: ""
         calendar_entity: calendar.waste_connections
         days_threshold: 8
-    element:
+    element_base:
       type: custom:button-card
+    element:
       color_type: label-card
       color: "{{ color }}"
       name: "{{ title }}"
