@@ -11,7 +11,7 @@ Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) found
 
 1. Copy or mount the `uix_foundries/*.yaml` files into your Home Assistant configuration directory (for example, `/config/uix_foundries/`).
 2. In Home Assistant, open **Settings → Devices & Services → UI eXtension → Configure → Manage foundry files**.
-3. Register `guest_management.yaml`, `rental_dashboard.yaml`, `property_cards.yaml`, and `property_views.yaml`. Register `guest_management.yaml` alongside `rental_dashboard.yaml` because `rental_dashboard.yaml` builds on the macros, cards, and badges defined in `guest_management.yaml`. `property_cards.yaml` has no dependency on the other foundry files. `property_views.yaml` is standalone unless `outside_view` sets `aqi_entity`, which requires registering `property_cards.yaml` for `aqi_gauge_card`.
+3. Register `guest_management.yaml`, `rental_dashboard.yaml`, `property_cards.yaml`, and `property_views.yaml`. Register `guest_management.yaml` alongside `rental_dashboard.yaml` because `rental_dashboard.yaml` builds on the macros, cards, and badges defined in `guest_management.yaml`. Register `property_cards.yaml` as well if `rental_overview_view` or `rental_property_dashboard` uses `aqi_entity`, `hvac_filter`, or `waste`, or if `outside` / `outside_view` sets `aqi_entity`. `property_views.yaml` is standalone unless `outside_view` sets `aqi_entity`, which requires registering `property_cards.yaml` for `aqi_gauge_card`.
 
 ## Requirements
 
@@ -85,27 +85,39 @@ Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) found
   - `primary_door` (default: `""`): Primary lock prefix for the Keymaster PIN popup.
   - `pin_entity`, `pin_entity_slot`, `event_0_pin_entity`, `event_1_pin_entity` (default: `""`): Explicit Keymaster PIN entity and slot overrides.
   - `locks` (default: `[]`), `batteries` (default: `[]`): Entity ID lists for view header badges.
+  - `extra_badges` (default: `[]`): Extra badge configs appended to unit view badges.
   - `show_calendar` (default: `false`): Display an `atomic-calendar-revive` section.
   - `calendar_days` (default: `45`): Number of days to display in the calendar card.
   - `calendar_title` (default: `""`): Calendar card title override.
+  - `calendar_options` (default: `{}`): `atomic-calendar-revive` options merged over defaults.
 - `rental_overview_view`:
   - `title` (default: `Property Overview`): View title.
   - `check_in_pattern` (default: `sensor.*_check_in`): Entity ID glob or regex for `auto-guest_card`.
   - `status_title` (default: `Room Status`): Title for the guest status grid card.
   - `dashboard_path` (default: `""`), `unit_paths` (default: `{}`): Navigation settings passed to `auto-guest_card`.
   - `weather_entity` (default: `""`): Weather entity ID for `clock-weather-card`.
+  - `aqi_entity` (default: `""`): AQI sensor entity ID for `clock-weather-card` and `aqi_gauge_card`.
+  - `thermostat_entity` (default: `""`): Optional climate entity ID for a `thermostat` card.
   - `show_horizon` (default: `true`): Display `horizon-card`.
   - `show_batteries` (default: `true`): Display the low battery card.
   - `battery_threshold` (default: `50`): Low battery percentage threshold.
   - `battery_exclude` (default: `[]`): List of entity ID patterns to exclude from the low battery card.
+  - `hvac_filter` (default: `{}`): `hvac_filter_card` billets; renders when `enabled` or `entity` has a value.
+  - `waste` (default: `{}`): `waste_collection_card` billets; renders when `enabled` or `garbage_entity` has a value.
+  - `door_entities` (default: `[]`): Explicit door and lock entity list; takes precedence over `lock_entities`.
   - `lock_entities` (default: `[]`): Explicit lock entity list; empty discovers all `lock` entities.
   - `lock_title` (default: `Lock States`): Title for the lock states card.
 - `rental_property_dashboard`:
   - `overview` (default: `{}`): Dictionary overriding `rental_overview_view` billet defaults.
   - `common_doors` (default: `[]`): Shared door prefixes or entities prepended to each unit.
+  - `primary_door` (default: `""`): Dashboard-level default primary door prefix for PIN navigation.
   - `show_calendar` (default: `false`): Dashboard-level default for unit calendar sections.
   - `calendar_days` (default: `45`): Dashboard-level default for unit calendar days.
+  - `calendar_options` (default: `{}`): Dashboard-level default `atomic-calendar-revive` options for units.
   - `units` (default: `[]`): List of unit configuration dictionaries matching `rental_unit_subview` billets.
+  - `entry` (default: `{}`): Optional `Entry` view configuration matching `entry_view` billets (plus `enabled`).
+  - `outside` (default: `{}`): Optional `Outside` view configuration matching `outside_view` billets (plus `enabled`).
+  - `garage` (default: `{}`): Optional `Garage` view configuration matching `garage_hvac_view` billets (plus `enabled`).
 
 ### `uix_foundries/property_cards.yaml`
 
@@ -341,6 +353,57 @@ views:
             - light.entryway_lights
             - lock.front_door
           thermostat_entity: climate.thermostat
+```
+
+### 6. Single-House / Home-Share Dashboard (`rental_property_dashboard`)
+
+Configure a single-house or home-share dashboard with overview utility cards, custom calendar options, extra badges, and optional area views:
+
+```yaml
+strategy:
+  type: custom:uix-forge
+  foundry: rental_property_dashboard
+  forge:
+    mold: strategy
+    billets:
+      overview:
+        title: Home Overview
+        weather_entity: weather.openweathermap
+        aqi_entity: sensor.airnow_aqi
+        thermostat_entity: climate.thermostat
+        hvac_filter:
+          entity: sensor.hvac_filter_days_left
+          threshold: 15
+        waste:
+          garbage_entity: sensor.garbage_collection
+          recycling_entity: sensor.recycling_collection
+          calendar_entity: calendar.waste_collection
+        door_entities:
+          - lock.front_door
+          - binary_sensor.front_door_contact
+      show_calendar: true
+      calendar_options:
+        firstDayOfWeek: 0
+      units:
+        - title: Guest Suite
+          check_in_entity: sensor.guest_suite_check_in
+          doors:
+            - front_door
+          extra_badges:
+            - type: entity
+              entity: sensor.guest_suite_temperature
+      entry:
+        entities:
+          - lock.front_door
+          - light.entryway
+      outside:
+        weather_entity: weather.openweathermap
+        aqi_entity: sensor.airnow_aqi
+        lights:
+          - light.porch_lights
+      garage:
+        show_garage_doors: true
+views: []
 ```
 
 ## License
