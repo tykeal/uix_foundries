@@ -11,7 +11,7 @@ Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) found
 
 1. Copy or mount the `uix_foundries/*.yaml` files into your Home Assistant configuration directory (for example, `/config/uix_foundries/`).
 2. In Home Assistant, open **Settings → Devices & Services → UI eXtension → Configure → Manage foundry files**.
-3. Register both `guest_management.yaml` and `rental_dashboard.yaml`. Register `guest_management.yaml` alongside `rental_dashboard.yaml` because `rental_dashboard.yaml` builds on the macros, cards, and badges defined in `guest_management.yaml`.
+3. Register `guest_management.yaml`, `rental_dashboard.yaml`, and `property_cards.yaml`. Register `guest_management.yaml` alongside `rental_dashboard.yaml` because `rental_dashboard.yaml` builds on the macros, cards, and badges defined in `guest_management.yaml`. `property_cards.yaml` is standalone and has no dependency on the other foundry files.
 
 ## Requirements
 
@@ -20,6 +20,8 @@ Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) found
 - **Rental Control** — provides `check_in`, `event_0`, `event_1`, and `calendar` entities
 - **Keymaster** — provides lock slot PIN (`text.*`) and sync status (`sensor.*_sync_status`) entities
 - **Battery Notes** *(optional)* — enables the low battery card on the property overview
+- **AirNow** *(optional, for `aqi_gauge_card`)* — provides an AQI sensor with a `description` attribute
+- **Waste Collection Schedule** *(optional, for `waste_collection_card`)* — provides collection countdown sensors and calendar entities
 
 ### Custom Cards and Extensions
 
@@ -29,6 +31,7 @@ Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) found
 - `custom:horizon-card`
 - `custom:clock-weather-card`
 - `custom:atomic-calendar-revive` *(optional, used when `show_calendar` is `true`)*
+- `custom:button-card` *(optional, used by `waste_collection_card`)*
 - `browser_mod` *(used for the Keymaster PIN popup)*
 
 ## Foundries Overview
@@ -102,6 +105,36 @@ Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) found
   - `show_calendar` (default: `false`): Dashboard-level default for unit calendar sections.
   - `calendar_days` (default: `45`): Dashboard-level default for unit calendar days.
   - `units` (default: `[]`): List of unit configuration dictionaries matching `rental_unit_subview` billets.
+
+### `uix_foundries/property_cards.yaml`
+
+| Foundry | Mold | Purpose |
+| --- | --- | --- |
+| `aqi_gauge_card` | `card` | EPA Air Quality Index gauge card with six color segments and dynamic status title. |
+| `hvac_filter_card` | `card` | Conditional HVAC filter countdown card with tap-to-reset script confirmation. |
+| `waste_collection_card` | `card` | Self-contained waste collection container card showing next pickup date and active waste streams. |
+
+**Key billets:**
+
+- `aqi_gauge_card`:
+  - `entity` (default: `sensor.airnow_aqi`): Fallback AQI sensor entity ID when `config.entity` is unset.
+  - `name_prefix` (default: `"Status - "`): Prefix before the attribute value in the gauge title.
+  - `attribute` (default: `description`): Sensor attribute containing the air quality label.
+  - `min` (default: `0`), `max` (default: `500`): Gauge range bounds.
+  - `needle` (default: `true`): Show the gauge needle indicator.
+- `hvac_filter_card`:
+  - `entity` (default: `sensor.hvac_filter_days_left`): Fallback filter days-left sensor when `config.entity` is unset.
+  - `threshold` (default: `15`): Display the card when the sensor drops below this value.
+  - `reset_script` (default: `script.status_hvac_filter_changed`): Script action invoked on tap.
+  - `confirm_text` (default: `"Really reset HVAC filter?"`): Confirmation prompt before running the reset script.
+- `waste_collection_card`:
+  - `title` (default: `Waste Collection`): Container header label.
+  - `color` (default: `"#EDE7B0"`): Container header background color.
+  - `garbage_entity` (default: `sensor.garbage_collection`): Garbage collection countdown sensor.
+  - `recycling_entity` (default: `sensor.recycling_collection`): Recycling collection countdown sensor.
+  - `yard_debris_entity` (default: `""`): Optional yard debris or compost countdown sensor.
+  - `calendar_entity` (default: `calendar.waste_connections`): Calendar entity providing the next pickup `start_time`.
+  - `days_threshold` (default: `8`): Display stream buttons when days left is below this value.
 
 ## Usage Examples
 
@@ -195,6 +228,33 @@ strategy:
           locks:
             - lock.suite_102_door
 views: []
+```
+
+### 4. Property Utility Cards (`property_cards.yaml`)
+
+Render an EPA AQI gauge card, a conditional HVAC filter reminder, and a waste collection container card:
+
+```yaml
+- type: custom:uix-forge
+  foundry: aqi_gauge_card
+  entity: sensor.airnow_aqi
+
+- type: custom:uix-forge
+  foundry: hvac_filter_card
+  forge:
+    billets:
+      threshold: 15
+
+- type: custom:uix-forge
+  foundry: waste_collection_card
+  forge:
+    billets:
+      title: 7925 Waste Collection
+      garbage_entity: sensor.7925_garbage_collection
+      recycling_entity: sensor.7925_recycling_collection
+      yard_debris_entity: sensor.7925_yard_debris_collection
+      calendar_entity: calendar.7925_waste_collection
+      days_threshold: 7
 ```
 
 ## License

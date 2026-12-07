@@ -1,0 +1,323 @@
+---
+# SPDX-FileCopyrightText: 2026 Andrew Grimberg <tykeal@bardicgrove.org>
+# SPDX-License-Identifier: Apache-2.0
+
+# Property utility and status UIX card foundries (AQI, HVAC filter, waste collection).
+#
+# Foundries:
+#   - aqi_gauge_card: EPA Air Quality Index gauge card with dynamic status title
+#   - hvac_filter_card: Conditional HVAC filter reminder card with reset action
+#   - waste_collection_card: Waste collection container card with pickup countdown
+#
+# Required integrations and custom cards:
+#   - AirNow (or compatible AQI sensor with description attribute) for aqi_gauge_card
+#   - Waste Collection Schedule / calendar integration for waste_collection_card
+#   - custom:button-card (for waste_collection_card)
+#
+# Configurable billets:
+#   aqi_gauge_card:
+#     - entity: AQI sensor entity ID (default: sensor.airnow_aqi)
+#     - name_prefix: Prefix for the gauge card name (default: 'Status - ')
+#     - attribute: Sensor attribute for status label (default: description)
+#     - min: Gauge minimum value (default: 0)
+#     - max: Gauge maximum value (default: 500)
+#     - needle: Display gauge needle (default: true)
+#   hvac_filter_card:
+#     - entity: HVAC filter days-left sensor entity ID (default: sensor.hvac_filter_days_left)
+#     - threshold: Show card when days left is below this value (default: 15)
+#     - reset_script: Script action to run on tap (default: script.status_hvac_filter_changed)
+#     - confirm_text: Confirmation prompt text (default: 'Really reset HVAC filter?')
+#   waste_collection_card:
+#     - title: Container header title (default: Waste Collection)
+#     - color: Container header background color (default: '#EDE7B0')
+#     - garbage_entity: Garbage collection days sensor (default: sensor.garbage_collection)
+#     - recycling_entity: Recycling collection days sensor (default: sensor.recycling_collection)
+#     - yard_debris_entity: Optional yard debris/compost sensor (default: '')
+#     - calendar_entity: Waste collection calendar entity (default: calendar.waste_connections)
+#     - days_threshold: Show pickup icons when days left is below this value (default: 8)
+uix_foundries:
+  # EPA AQI gauge card with dynamic status description
+  aqi_gauge_card:
+    forge:
+      mold: card
+      billets:
+        entity: sensor.airnow_aqi
+        name_prefix: "Status - "
+        attribute: description
+        min: 0
+        max: 500
+        needle: true
+    element_base:
+      type: vertical-stack
+    element:
+      cards: |-
+        {%- set target = config.entity or entity -%}
+        {{
+          [
+            {
+              "type": "gauge",
+              "entity": target,
+              "name": name_prefix ~ (state_attr(target, attribute) or "Unknown"),
+              "needle": needle | bool,
+              "unit": "AQI",
+              "min": min | int(0),
+              "max": max | int(500),
+              "segments": [
+                {"from": 0, "color": "rgba(0, 255, 0, .75)"},
+                {"from": 51, "color": "rgba(255, 255, 0, .75)"},
+                {"from": 101, "color": "rgba(255, 126, 0, .75)"},
+                {"from": 151, "color": "rgba(255, 0, 0, .75)"},
+                {"from": 201, "color": "rgba(143, 63, 151, .75)"},
+                {"from": 301, "color": "rgba(126, 0, 35, .75)"}
+              ]
+            }
+          ] | tojson
+        }}
+
+  # Conditional HVAC filter days-left card with tap-to-reset confirmation
+  hvac_filter_card:
+    forge:
+      mold: card
+      billets:
+        entity: sensor.hvac_filter_days_left
+        threshold: 15
+        reset_script: script.status_hvac_filter_changed
+        confirm_text: Really reset HVAC filter?
+    element:
+      type: conditional
+      conditions:
+        - condition: numeric_state
+          entity: "{{ config.entity or entity }}"
+          below: "{{ threshold }}"
+      card:
+        type: entity
+        entity: "{{ config.entity or entity }}"
+        tap_action:
+          action: perform-action
+          perform_action: "{{ reset_script }}"
+          target: {}
+          confirmation:
+            text: "{{ confirm_text }}"
+
+  # Waste collection container card (self-contained without button_card_templates)
+  waste_collection_card:
+    forge:
+      mold: card
+      billets:
+        title: Waste Collection
+        color: "#EDE7B0"
+        garbage_entity: sensor.garbage_collection
+        recycling_entity: sensor.recycling_collection
+        yard_debris_entity: ""
+        calendar_entity: calendar.waste_connections
+        days_threshold: 8
+    element_base:
+      type: custom:button-card
+    element:
+      color_type: label-card
+      color: "{{ color }}"
+      name: "{{ title }}"
+      show_name: true
+      styles:
+        card:
+          - padding: 0
+        name:
+          - border-radius: 0.4em 0.4em 0 0
+          - padding: 0.1em
+          - width: 100%
+          - font-weight: bold
+        grid:
+          - grid-template-areas: '"i" "n" "buttons"'
+          - grid-template-columns: 1fr
+          - grid-template-rows: 1fr min-content min-content
+        custom_fields:
+          buttons:
+            - background-color: rgba(0,0,0,0.3)
+            - margin: 0
+            - padding: 0.3em
+      custom_fields:
+        buttons:
+          card:
+            type: horizontal-stack
+            cards: |-
+              {%- set below_val = days_threshold | int(8) -%}
+              {%- set above_val = below_val - 1 -%}
+              {%- set stream_ns = namespace(entities=[]) -%}
+              {%- for ent in [garbage_entity, recycling_entity, yard_debris_entity] -%}
+                {%- if ent -%}
+                  {%- set stream_ns.entities = stream_ns.entities + [ent] -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- set min_days_expr =
+                "(() => { const vals = " ~ (stream_ns.entities | tojson)
+                ~ ".map((e) => states[e]?.state)"
+                ~ ".filter((s) => s !== undefined && s !== null && s !== '' && Number.isFinite(Number(s)))"
+                ~ ".map((s) => Number(s));"
+                ~ " return vals.length ? Math.min(...vals) : NaN; })()"
+              -%}
+              {%- set state_js =
+                "[[[\n"
+                ~ "  const minDays = " ~ min_days_expr ~ ";\n"
+                ~ "  if (minDays === 0) return 'TODAY';\n"
+                ~ "  if (minDays === 1) return 'TOMORROW';\n"
+                ~ "  const raw = states['" ~ calendar_entity ~ "']?.attributes?.start_time;\n"
+                ~ "  if (!raw) return '';\n"
+                ~ "  const myDate = new Date(raw);\n"
+                ~ "  if (isNaN(myDate)) return '';\n"
+                ~ "  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];\n"
+                ~ "  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',\n"
+                ~ "    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];\n"
+                ~ "  const dayOfWeek = days[myDate.getDay()];\n"
+                ~ "  const month = months[myDate.getMonth()];\n"
+                ~ "  const dayOfMonth = myDate.getDate();\n"
+                ~ "  return `${dayOfWeek}, ${month} ${dayOfMonth}`;\n"
+                ~ "]]]"
+              -%}
+              {%- set next_pickup = {
+                "type": "custom:button-card",
+                "name": "Next Pickup",
+                "show_name": false,
+                "icon": "mdi:dump-truck",
+                "show_state": true,
+                "state_display": state_js,
+                "styles": {
+                  "state": [
+                    {"font-size": "0.65em"},
+                    {"white-space": "normal"}
+                  ]
+                },
+                "state": [
+                  {
+                    "operator": "template",
+                    "value": "[[[ return " ~ min_days_expr ~ " === 0; ]]]",
+                    "styles": {"icon": [{"color": "red"}]}
+                  },
+                  {
+                    "operator": "template",
+                    "value": "[[[ return " ~ min_days_expr ~ " === 1; ]]]",
+                    "styles": {"icon": [{"color": "orange"}]}
+                  }
+                ]
+              } -%}
+              {%- set trash_card = {
+                "type": "conditional",
+                "conditions": [
+                  {
+                    "condition": "numeric_state",
+                    "entity": garbage_entity,
+                    "below": below_val
+                  }
+                ],
+                "card": {
+                  "type": "custom:button-card",
+                  "name": "Trash",
+                  "icon": "mdi:trash-can-outline",
+                  "styles": {
+                    "name": [
+                      {"font-size": "0.65em"},
+                      {"white-space": "normal"}
+                    ]
+                  }
+                }
+              } -%}
+              {%- set ns = namespace(cards=[next_pickup, trash_card]) -%}
+              {%- if yard_debris_entity -%}
+                {%- set compost_card = {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "numeric_state",
+                      "entity": yard_debris_entity,
+                      "below": below_val
+                    }
+                  ],
+                  "card": {
+                    "type": "custom:button-card",
+                    "name": "Compost",
+                    "icon": "mdi:compost",
+                    "color": "green",
+                    "styles": {
+                      "name": [
+                        {"font-size": "0.65em"},
+                        {"white-space": "normal"}
+                      ]
+                    }
+                  }
+                } -%}
+                {%- set ns.cards = ns.cards + [compost_card] -%}
+              {%- endif -%}
+              {%- if recycling_entity -%}
+                {%- set recycle_card = {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "numeric_state",
+                      "entity": recycling_entity,
+                      "below": below_val
+                    }
+                  ],
+                  "card": {
+                    "type": "custom:button-card",
+                    "name": "Recycle",
+                    "icon": "mdi:recycle",
+                    "color": "purple",
+                    "styles": {
+                      "name": [
+                        {"font-size": "0.65em"},
+                        {"white-space": "normal"}
+                      ]
+                    }
+                  }
+                } -%}
+                {%- set ns.cards = ns.cards + [recycle_card] -%}
+              {%- endif -%}
+              {%- set trash_blank = {
+                "type": "conditional",
+                "conditions": [
+                  {
+                    "condition": "numeric_state",
+                    "entity": garbage_entity,
+                    "above": above_val
+                  }
+                ],
+                "card": {
+                  "type": "custom:button-card",
+                  "color_type": "blank-card"
+                }
+              } -%}
+              {%- set ns.cards = ns.cards + [trash_blank] -%}
+              {%- if yard_debris_entity -%}
+                {%- set compost_blank = {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "numeric_state",
+                      "entity": yard_debris_entity,
+                      "above": above_val
+                    }
+                  ],
+                  "card": {
+                    "type": "custom:button-card",
+                    "color_type": "blank-card"
+                  }
+                } -%}
+                {%- set ns.cards = ns.cards + [compost_blank] -%}
+              {%- endif -%}
+              {%- if recycling_entity -%}
+                {%- set recycle_blank = {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "numeric_state",
+                      "entity": recycling_entity,
+                      "above": above_val
+                    }
+                  ],
+                  "card": {
+                    "type": "custom:button-card",
+                    "color_type": "blank-card"
+                  }
+                } -%}
+                {%- set ns.cards = ns.cards + [recycle_blank] -%}
+              {%- endif -%}
+              {{ ns.cards | tojson }}
