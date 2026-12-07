@@ -1,0 +1,364 @@
+---
+# SPDX-FileCopyrightText: 2026 Andrew Grimberg <tykeal@bardicgrove.org>
+# SPDX-License-Identifier: Apache-2.0
+
+# Property area UIX view strategy foundries (Garage/HVAC, Outside, Entry).
+#
+# Foundries:
+#   - property_views_macro_manager: Shared macro definitions for property views
+#   - garage_hvac_view: Garage and HVAC sections view strategy
+#   - outside_view: Outside weather, AQI, irrigation, and lighting view strategy
+#   - entry_view: Entryway entities and optional thermostat view strategy
+#
+# Required integrations and custom cards:
+#   - UIX >= 9.2.0 (for mold: strategy, entities spark)
+#   - uix_foundries/property_cards.yaml (when outside_view uses aqi_entity)
+#   - custom:clock-weather-card (optional, when outside_view uses weather_entity)
+#   - custom:opensprinkler-card (optional, when outside_view uses opensprinkler_device)
+#
+# Note: When using any of these view strategies as a standalone view entry in a
+# Lovelace dashboard, Home Assistant reads `path`, `title`, and `icon` from the
+# outer view configuration alongside `strategy:`, so set them on the outer view
+# entry as well.
+#
+# Configurable billets:
+#   garage_hvac_view:
+#     - title: View title (default: Garage)
+#     - icon: View icon (default: mdi:garage-variant)
+#     - path: View URL path (default: garage)
+#     - hvac_pattern: Entity name regex/glob for HVAC spark (default: /HVAC/)
+#     - show_hvac_reset: Show HVAC filter reset button (default: true)
+#     - hvac_reset_script: Script action for reset button (default: script.status_hvac_filter_changed)
+#     - hvac_reset_name: Label for reset button (default: Reset HVAC Air Filter)
+#     - show_garage_doors: Show Garage Door bay spark section (default: false)
+#     - bay_pattern: Entity name regex/glob for bay spark (default: /Bay/)
+#     - extra_entities: Additional entity IDs for an extra entities card (default: [])
+#     - extra_cards: Additional card configs appended as a section (default: [])
+#   outside_view:
+#     - title: View title (default: Outside)
+#     - icon: View icon (default: mdi:flower)
+#     - path: View URL path (default: outside)
+#     - weather_entity: Weather entity ID for clock-weather-card (default: '')
+#     - aqi_entity: AQI sensor entity ID for weather and aqi_gauge_card (default: '')
+#     - opensprinkler_device: OpenSprinkler device ID for opensprinkler-card (default: '')
+#     - lights: List of light/switch entity IDs for an entities card (default: [])
+#     - extra_cards: Additional card configs appended as a section (default: [])
+#   entry_view:
+#     - title: View title (default: Entry)
+#     - icon: View icon (default: mdi:chandelier)
+#     - path: View URL path (default: entry)
+#     - card_title: Entities card title (default: '', falls back to title)
+#     - entities: List of entity IDs or entity row configs (default: [])
+#     - thermostat_entity: Optional climate entity ID for thermostat card (default: '')
+#     - extra_cards: Additional card configs appended as a section (default: [])
+uix_foundries:
+  # Shared property view macros foundry
+  property_views_macro_manager:
+    forge:
+      macros:
+        build_garage_sections:
+          params:
+            - hvac_pat
+            - show_reset
+            - reset_script
+            - reset_name
+            - show_doors
+            - bay_pat
+            - extra_ents
+            - extra_crds
+          template: |-
+            {%- set safe_hvac_pat = hvac_pat or "/HVAC/" -%}
+            {%- set safe_show_reset = (show_reset | bool) if show_reset is not none else true -%}
+            {%- set safe_reset_script = reset_script or "script.status_hvac_filter_changed" -%}
+            {%- set safe_reset_name = reset_name or "Reset HVAC Air Filter" -%}
+            {%- set safe_show_doors = (show_doors | bool) if show_doors is not none else false -%}
+            {%- set safe_bay_pat = bay_pat or "/Bay/" -%}
+            {%- set safe_extra_ents = (
+              extra_ents
+              if (extra_ents is iterable and extra_ents is not string and extra_ents is not mapping)
+              else []
+            ) -%}
+            {%- set safe_extra_crds = (
+              extra_crds
+              if (extra_crds is iterable and extra_crds is not string and extra_crds is not mapping)
+              else []
+            ) -%}
+            {%- set hvac_card = {
+              "type": "custom:uix-forge",
+              "forge": {
+                "mold": "card",
+                "sparks": [
+                  {
+                    "type": "entities",
+                    "path": "/entities",
+                    "filter": {
+                      "include": [{"name": safe_hvac_pat}],
+                      "exclude": [{"domain": "script"}, {"domain": "automation"}]
+                    },
+                    "sort": {"numeric": false, "method": "friendly_name"}
+                  }
+                ]
+              },
+              "element": {
+                "type": "entities",
+                "title": "HVAC",
+                "entities": []
+              }
+            } -%}
+            {%- set hvac_ns = namespace(cards=[hvac_card]) -%}
+            {%- if safe_show_reset and safe_reset_script -%}
+              {%- set reset_btn = {
+                "type": "button",
+                "show_name": true,
+                "show_icon": true,
+                "icon": "mdi:air-filter",
+                "name": safe_reset_name,
+                "tap_action": {
+                  "action": "perform-action",
+                  "perform_action": safe_reset_script,
+                  "target": {}
+                }
+              } -%}
+              {%- set hvac_ns.cards = hvac_ns.cards + [reset_btn] -%}
+            {%- endif -%}
+            {%- set ns = namespace(sections=[{"type": "grid", "cards": hvac_ns.cards}]) -%}
+            {%- if safe_show_doors -%}
+              {%- set bay_card = {
+                "type": "custom:uix-forge",
+                "forge": {
+                  "mold": "card",
+                  "sparks": [
+                    {
+                      "type": "entities",
+                      "path": "/entities",
+                      "filter": {
+                        "include": [{"name": safe_bay_pat}],
+                        "exclude": [{"domain": "script"}, {"domain": "automation"}]
+                      },
+                      "sort": {"numeric": false, "method": "friendly_name"}
+                    }
+                  ]
+                },
+                "element": {
+                  "type": "entities",
+                  "title": "Garage Door",
+                  "state_color": true,
+                  "entities": []
+                }
+              } -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": [bay_card]}] -%}
+            {%- endif -%}
+            {%- if safe_extra_ents | length > 0 -%}
+              {%- set extra_ent_card = {
+                "type": "entities",
+                "state_color": true,
+                "entities": safe_extra_ents
+              } -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": [extra_ent_card]}] -%}
+            {%- endif -%}
+            {%- if safe_extra_crds | length > 0 -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": safe_extra_crds}] -%}
+            {%- endif -%}
+            {{ ns.sections | tojson }}
+        build_outside_sections:
+          params:
+            - weather_ent
+            - aqi_ent
+            - os_device
+            - light_ents
+            - extra_crds
+          template: |-
+            {%- set safe_weather = weather_ent or "" -%}
+            {%- set safe_aqi = aqi_ent or "" -%}
+            {%- set safe_os = os_device or "" -%}
+            {%- set safe_lights = (
+              light_ents
+              if (light_ents is iterable and light_ents is not string and light_ents is not mapping)
+              else []
+            ) -%}
+            {%- set safe_extra_crds = (
+              extra_crds
+              if (extra_crds is iterable and extra_crds is not string and extra_crds is not mapping)
+              else []
+            ) -%}
+            {%- set ns = namespace(sections=[], env_cards=[]) -%}
+            {%- if safe_weather -%}
+              {%- if safe_aqi -%}
+                {%- set weather_card = {
+                  "type": "custom:clock-weather-card",
+                  "entity": safe_weather,
+                  "aqi_sensor": safe_aqi
+                } -%}
+              {%- else -%}
+                {%- set weather_card = {
+                  "type": "custom:clock-weather-card",
+                  "entity": safe_weather
+                } -%}
+              {%- endif -%}
+              {%- set ns.env_cards = ns.env_cards + [weather_card] -%}
+            {%- endif -%}
+            {%- if safe_aqi -%}
+              {%- set aqi_card = {
+                "type": "custom:uix-forge",
+                "foundry": "aqi_gauge_card",
+                "entity": safe_aqi
+              } -%}
+              {%- set ns.env_cards = ns.env_cards + [aqi_card] -%}
+            {%- endif -%}
+            {%- if ns.env_cards | length > 0 -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.env_cards}] -%}
+            {%- endif -%}
+            {%- if safe_os -%}
+              {%- set os_card = {
+                "type": "custom:opensprinkler-card",
+                "device": safe_os
+              } -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": [os_card]}] -%}
+            {%- endif -%}
+            {%- if safe_lights | length > 0 -%}
+              {%- set lights_card = {
+                "type": "entities",
+                "state_color": true,
+                "entities": safe_lights
+              } -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": [lights_card]}] -%}
+            {%- endif -%}
+            {%- if safe_extra_crds | length > 0 -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": safe_extra_crds}] -%}
+            {%- endif -%}
+            {{ ns.sections | tojson }}
+        build_entry_sections:
+          params:
+            - view_title
+            - card_hdr
+            - ent_list
+            - therm_ent
+            - extra_crds
+          template: |-
+            {%- set safe_title = view_title or "Entry" -%}
+            {%- set safe_card_title = card_hdr or safe_title -%}
+            {%- set safe_ents = (
+              ent_list
+              if (ent_list is iterable and ent_list is not string and ent_list is not mapping)
+              else []
+            ) -%}
+            {%- set safe_therm = therm_ent or "" -%}
+            {%- set safe_extra_crds = (
+              extra_crds
+              if (extra_crds is iterable and extra_crds is not string and extra_crds is not mapping)
+              else []
+            ) -%}
+            {%- set ns = namespace(sections=[]) -%}
+            {%- if safe_ents | length > 0 -%}
+              {%- set ents_card = {
+                "type": "entities",
+                "title": safe_card_title,
+                "state_color": true,
+                "entities": safe_ents
+              } -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": [ents_card]}] -%}
+            {%- endif -%}
+            {%- if safe_therm -%}
+              {%- set therm_card = {
+                "type": "thermostat",
+                "entity": safe_therm,
+                "features": [{"type": "climate-hvac-modes"}]
+              } -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": [therm_card]}] -%}
+            {%- endif -%}
+            {%- if safe_extra_crds | length > 0 -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": safe_extra_crds}] -%}
+            {%- endif -%}
+            {{ ns.sections | tojson }}
+
+  # Garage and HVAC sections view strategy
+  garage_hvac_view:
+    foundry: property_views_macro_manager
+    forge:
+      mold: strategy
+      billets:
+        title: Garage
+        icon: mdi:garage-variant
+        path: garage
+        hvac_pattern: /HVAC/
+        show_hvac_reset: true
+        hvac_reset_script: script.status_hvac_filter_changed
+        hvac_reset_name: Reset HVAC Air Filter
+        show_garage_doors: false
+        bay_pattern: /Bay/
+        extra_entities: []
+        extra_cards: []
+    element:
+      type: sections
+      max_columns: 4
+      title: "{{ title }}"
+      icon: "{{ icon }}"
+      path: "{{ path }}"
+      sections: |
+        {{ build_garage_sections(
+          hvac_pattern,
+          show_hvac_reset,
+          hvac_reset_script,
+          hvac_reset_name,
+          show_garage_doors,
+          bay_pattern,
+          extra_entities,
+          extra_cards
+        ) }}
+
+  # Outside weather, AQI, irrigation, and lighting view strategy
+  outside_view:
+    foundry: property_views_macro_manager
+    forge:
+      mold: strategy
+      billets:
+        title: Outside
+        icon: mdi:flower
+        path: outside
+        weather_entity: ""
+        aqi_entity: ""
+        opensprinkler_device: ""
+        lights: []
+        extra_cards: []
+    element:
+      type: sections
+      max_columns: 4
+      title: "{{ title }}"
+      icon: "{{ icon }}"
+      path: "{{ path }}"
+      sections: |
+        {{ build_outside_sections(
+          weather_entity,
+          aqi_entity,
+          opensprinkler_device,
+          lights,
+          extra_cards
+        ) }}
+
+  # Entryway entities and optional thermostat view strategy
+  entry_view:
+    foundry: property_views_macro_manager
+    forge:
+      mold: strategy
+      billets:
+        title: Entry
+        icon: mdi:chandelier
+        path: entry
+        card_title: ""
+        entities: []
+        thermostat_entity: ""
+        extra_cards: []
+    element:
+      type: sections
+      max_columns: 4
+      title: "{{ title }}"
+      icon: "{{ icon }}"
+      path: "{{ path }}"
+      sections: |
+        {{ build_entry_sections(
+          title,
+          card_title,
+          entities,
+          thermostat_entity,
+          extra_cards
+        ) }}
