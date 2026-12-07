@@ -92,6 +92,7 @@ Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) found
   - `calendar_options` (default: `{}`): `atomic-calendar-revive` options merged over defaults.
 - `rental_overview_view`:
   - `title` (default: `Property Overview`): View title.
+  - `layout` (default: `""`): Overview section layout (`""` auto-detects `"house"` when `door_entities`, `waste`, `hvac_filter`, `aqi_entity`, or `thermostat_entity` has a value, and `"building"` otherwise; you can also specify `"house"` or `"building"` explicitly).
   - `check_in_pattern` (default: `sensor.*_check_in`): Entity ID glob or regex for `auto-guest_card`.
   - `status_title` (default: `Room Status`): Title for the guest status grid card.
   - `dashboard_path` (default: `""`), `unit_paths` (default: `{}`): Navigation settings passed to `auto-guest_card`.

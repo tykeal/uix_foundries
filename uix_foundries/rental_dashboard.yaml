@@ -62,6 +62,7 @@
 #     - calendar_options: Dict of atomic-calendar-revive options merged over defaults (default: {})
 #   rental_overview_view:
 #     - title: View title (default: Property Overview)
+#     - layout: Overview section layout ('': auto, 'house', 'building') (default: '')
 #     - check_in_pattern: Entity ID glob for auto-guest_card (default: sensor.*_check_in)
 #     - status_title: Title for guest status grid card (default: Room Status)
 #     - dashboard_path: Dashboard URL prefix for guest card navigation (default: /lovelace)
@@ -321,6 +322,7 @@ uix_foundries:
             - hvac_filter_cfg
             - waste_cfg
             - door_ents
+            - ov_layout
           template: |-
             {%- set safe_check_in_pat = check_in_pat or "sensor.*_check_in" -%}
             {%- set safe_stat_title = stat_title or "Room Status" -%}
@@ -332,6 +334,7 @@ uix_foundries:
             {%- set safe_therm = therm_ent or "" -%}
             {%- set safe_hvac_filter = hvac_filter_cfg if hvac_filter_cfg is mapping else {} -%}
             {%- set safe_waste = waste_cfg if waste_cfg is mapping else {} -%}
+            {%- set safe_layout = (ov_layout or "") | string | lower | trim -%}
             {%- set safe_door_ents = (
               door_ents
               if (door_ents is iterable and door_ents is not string and door_ents is not mapping)
@@ -342,7 +345,26 @@ uix_foundries:
               if (lock_ents is iterable and lock_ents is not string and lock_ents is not mapping)
               else []
             ) -%}
-            {%- set ns = namespace(sections=[], sec1_cards=[], sec3_cards=[], excl=[]) -%}
+            {%- set hvac_enabled = safe_hvac_filter.get("enabled") or (
+              safe_hvac_filter.get("entity") and safe_hvac_filter.get("enabled", true)
+            ) -%}
+            {%- set waste_enabled = safe_waste.get("enabled") or (
+              safe_waste.get("garbage_entity") and safe_waste.get("enabled", true)
+            ) -%}
+            {%- if safe_layout == "house" -%}
+              {%- set is_house = true -%}
+            {%- elif safe_layout == "building" -%}
+              {%- set is_house = false -%}
+            {%- else -%}
+              {%- set is_house = true if (
+                (safe_door_ents | length > 0)
+                or waste_enabled
+                or hvac_enabled
+                or safe_aqi
+                or safe_therm
+              ) else false -%}
+            {%- endif -%}
+            {%- set ns = namespace(sections=[], sec1_cards=[], sec2_cards=[], sec3_cards=[], excl=[]) -%}
             {%- if inc_batteries -%}
               {%- for pat in (bat_excl or []) -%}
                 {%- set ns.excl = ns.excl + [{"entity_id": pat}] -%}
@@ -403,17 +425,13 @@ uix_foundries:
                   }
                 }
               } -%}
-              {%- set ns.sec1_cards = ns.sec1_cards + [bat_card] -%}
             {%- endif -%}
-            {%- if safe_hvac_filter.get("enabled") or (
-              safe_hvac_filter.get("entity") and safe_hvac_filter.get("enabled", true)
-            ) -%}
+            {%- if hvac_enabled -%}
               {%- set hvac_filter_card = {
                 "type": "custom:uix-forge",
                 "foundry": "hvac_filter_card",
                 "forge": {"billets": safe_hvac_filter}
               } -%}
-              {%- set ns.sec1_cards = ns.sec1_cards + [hvac_filter_card] -%}
             {%- endif -%}
             {%- set guest_card = {
               "type": "custom:uix-forge",
@@ -427,18 +445,13 @@ uix_foundries:
                 }
               }
             } -%}
-            {%- set ns.sec1_cards = ns.sec1_cards + [guest_card] -%}
-            {%- if safe_waste.get("enabled") or (
-              safe_waste.get("garbage_entity") and safe_waste.get("enabled", true)
-            ) -%}
+            {%- if waste_enabled -%}
               {%- set waste_card = {
                 "type": "custom:uix-forge",
                 "foundry": "waste_collection_card",
                 "forge": {"billets": safe_waste}
               } -%}
-              {%- set ns.sec1_cards = ns.sec1_cards + [waste_card] -%}
             {%- endif -%}
-            {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec1_cards}] -%}
             {%- if safe_door_ents | length > 0 -%}
               {%- set lock_card = {
                 "type": "entities",
@@ -479,10 +492,6 @@ uix_foundries:
                 }
               } -%}
             {%- endif -%}
-            {%- set ns.sections = ns.sections + [{"type": "grid", "cards": [lock_card]}] -%}
-            {%- if inc_horizon -%}
-              {%- set ns.sec3_cards = ns.sec3_cards + [{"type": "custom:horizon-card"}] -%}
-            {%- endif -%}
             {%- if weather_ent -%}
               {%- if safe_aqi -%}
                 {%- set weather_card = {
@@ -496,26 +505,68 @@ uix_foundries:
                   "entity": weather_ent
                 } -%}
               {%- endif -%}
-              {%- set ns.sec3_cards = ns.sec3_cards + [weather_card] -%}
             {%- endif -%}
-            {%- if safe_aqi -%}
-              {%- set aqi_card = {
-                "type": "custom:uix-forge",
-                "foundry": "aqi_gauge_card",
-                "entity": safe_aqi
-              } -%}
-              {%- set ns.sec3_cards = ns.sec3_cards + [aqi_card] -%}
-            {%- endif -%}
-            {%- if safe_therm -%}
-              {%- set therm_card = {
-                "type": "thermostat",
-                "entity": safe_therm,
-                "features": [{"type": "climate-hvac-modes"}]
-              } -%}
-              {%- set ns.sec3_cards = ns.sec3_cards + [therm_card] -%}
-            {%- endif -%}
-            {%- if ns.sec3_cards -%}
-              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec3_cards}] -%}
+            {%- if is_house -%}
+              {%- if waste_enabled -%}
+                {%- set ns.sec1_cards = ns.sec1_cards + [waste_card] -%}
+              {%- endif -%}
+              {%- set ns.sec1_cards = ns.sec1_cards + [guest_card] -%}
+              {%- if hvac_enabled and inc_batteries -%}
+                {%- set ns.sec1_cards = ns.sec1_cards + [{
+                  "type": "horizontal-stack",
+                  "cards": [hvac_filter_card, bat_card]
+                }] -%}
+              {%- elif hvac_enabled -%}
+                {%- set ns.sec1_cards = ns.sec1_cards + [hvac_filter_card] -%}
+              {%- elif inc_batteries -%}
+                {%- set ns.sec1_cards = ns.sec1_cards + [bat_card] -%}
+              {%- endif -%}
+              {%- set ns.sec1_cards = ns.sec1_cards + [lock_card] -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec1_cards}] -%}
+              {%- if inc_horizon -%}
+                {%- set ns.sec2_cards = ns.sec2_cards + [{"type": "custom:horizon-card"}] -%}
+              {%- endif -%}
+              {%- if safe_aqi -%}
+                {%- set aqi_card = {
+                  "type": "custom:uix-forge",
+                  "foundry": "aqi_gauge_card",
+                  "entity": safe_aqi
+                } -%}
+                {%- set ns.sec2_cards = ns.sec2_cards + [aqi_card] -%}
+              {%- endif -%}
+              {%- if ns.sec2_cards -%}
+                {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec2_cards}] -%}
+              {%- endif -%}
+              {%- if weather_ent -%}
+                {%- set ns.sec3_cards = ns.sec3_cards + [weather_card] -%}
+              {%- endif -%}
+              {%- if safe_therm -%}
+                {%- set therm_card = {
+                  "type": "thermostat",
+                  "entity": safe_therm,
+                  "features": [{"type": "climate-hvac-modes"}]
+                } -%}
+                {%- set ns.sec3_cards = ns.sec3_cards + [therm_card] -%}
+              {%- endif -%}
+              {%- if ns.sec3_cards -%}
+                {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec3_cards}] -%}
+              {%- endif -%}
+            {%- else -%}
+              {%- if inc_batteries -%}
+                {%- set ns.sec1_cards = ns.sec1_cards + [bat_card] -%}
+              {%- endif -%}
+              {%- set ns.sec1_cards = ns.sec1_cards + [guest_card] -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec1_cards}] -%}
+              {%- set ns.sections = ns.sections + [{"type": "grid", "cards": [lock_card]}] -%}
+              {%- if inc_horizon -%}
+                {%- set ns.sec3_cards = ns.sec3_cards + [{"type": "custom:horizon-card"}] -%}
+              {%- endif -%}
+              {%- if weather_ent -%}
+                {%- set ns.sec3_cards = ns.sec3_cards + [weather_card] -%}
+              {%- endif -%}
+              {%- if ns.sec3_cards -%}
+                {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec3_cards}] -%}
+              {%- endif -%}
             {%- endif -%}
             {{ ns.sections | tojson }}
 
@@ -583,6 +634,7 @@ uix_foundries:
       mold: strategy
       billets:
         title: Property Overview
+        layout: ""
         check_in_pattern: "sensor.*_check_in"
         status_title: Room Status
         dashboard_path: ""
@@ -620,7 +672,8 @@ uix_foundries:
           thermostat_entity,
           hvac_filter,
           waste,
-          door_entities
+          door_entities,
+          layout
         ) }}
 
   # Full rental property dashboard (overview + unit subviews + optional area views)
@@ -707,7 +760,8 @@ uix_foundries:
               ov.get("thermostat_entity") or "",
               ov.get("hvac_filter") if ov.get("hvac_filter") is mapping else {},
               ov.get("waste") if ov.get("waste") is mapping else {},
-              ov.get("door_entities") or []
+              ov.get("door_entities") or [],
+              ov.get("layout") or ""
             ) | from_json -%}
             {%- set ov_view = {
               "type": "sections",
