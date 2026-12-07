@@ -12,15 +12,23 @@
 #   - rental_property_dashboard: Complete multi-view dashboard (overview + units)
 #
 # Required integrations and custom cards:
+#   - uix_foundries/guest_management.yaml
+#   - uix_foundries/property_cards.yaml (optional; required if using aqi_entity,
+#     hvac_filter, or waste on rental_overview_view / rental_property_dashboard,
+#     or aqi_entity on outside)
 #   - Rental Control
 #   - Keymaster
 #   - Battery Notes (optional, for low batteries)
+#   - AirNow (optional, for aqi_entity)
+#   - Waste Collection Schedule (optional, for waste)
 #   - custom:mushroom-template-card
 #   - custom:mushroom-template-badge
 #   - custom:battery-state-card
 #   - custom:horizon-card
 #   - custom:clock-weather-card
 #   - custom:atomic-calendar-revive (optional)
+#   - custom:button-card (optional, for waste)
+#   - custom:opensprinkler-card (optional, for outside opensprinkler_device)
 #   - browser_mod
 #   - UIX >= 9.2.0 (for mold: strategy, entities spark)
 #
@@ -45,9 +53,11 @@
 #     - event_1_pin_entity: Explicit Keymaster text.* PIN entity ID for event_1 (default: '')
 #     - locks: List of lock entity IDs for view badges (default: [])
 #     - batteries: List of battery entity IDs for view badges (default: [])
+#     - extra_badges: Additional badge configs appended to view badges (default: [])
 #     - show_calendar: Show atomic-calendar-revive section (default: false)
 #     - calendar_days: Days to show in calendar card (default: 45)
 #     - calendar_title: Calendar card title (default: '')
+#     - calendar_options: Dict of atomic-calendar-revive options merged over defaults (default: {})
 #   rental_overview_view:
 #     - title: View title (default: Property Overview)
 #     - check_in_pattern: Entity ID glob for auto-guest_card (default: sensor.*_check_in)
@@ -55,10 +65,15 @@
 #     - dashboard_path: Dashboard URL prefix for guest card navigation (default: /lovelace)
 #     - unit_paths: Map of check_in entity_id to unit view path (default: {})
 #     - weather_entity: Weather entity ID for clock-weather-card (default: '')
+#     - aqi_entity: AQI sensor entity ID for clock-weather-card and aqi_gauge_card (default: '')
+#     - thermostat_entity: Optional climate entity ID for thermostat card (default: '')
 #     - show_horizon: Show horizon-card (default: true)
 #     - show_batteries: Show low batteries card (default: true)
 #     - battery_threshold: Low battery percentage threshold (default: 50)
 #     - battery_exclude: List of entity_id patterns to exclude (default: [])
+#     - hvac_filter: Dict of hvac_filter_card billets (enabled or entity triggers card) (default: {})
+#     - waste: Dict of waste_collection_card billets (enabled or garbage_entity triggers card) (default: {})
+#     - door_entities: Explicit list of door/lock entities; overrides lock_entities (default: [])
 #     - lock_entities: Explicit list of lock entities; empty discovers all lock entities (default: [])
 #     - lock_title: Title for lock states card (default: Lock States)
 #   rental_property_dashboard:
@@ -67,7 +82,11 @@
 #     - primary_door: Dashboard-level default primary door prefix for PIN navigation (default: '')
 #     - show_calendar: Dashboard-level default for unit calendar sections (default: false)
 #     - calendar_days: Dashboard-level default for unit calendar days (default: 45)
+#     - calendar_options: Dashboard-level default atomic-calendar-revive options (default: {})
 #     - units: List of unit config dicts matching rental_unit_subview billets (default: [])
+#     - entry: Dict configuring an optional Entry view (default: {})
+#     - outside: Dict configuring an optional Outside view (default: {})
+#     - garage: Dict configuring an optional Garage/HVAC view (default: {})
 uix_foundries:
   # Shared rental dashboard macros foundry
   rental_macro_manager:
@@ -79,6 +98,7 @@ uix_foundries:
             - lock_list
             - battery_list
             - check_in
+            - extra_badge_list
           template: |-
             {%- set ns = namespace(items=[]) -%}
             {%- for lock_id in (lock_list or []) -%}
@@ -111,6 +131,18 @@ uix_foundries:
               } -%}
               {%- set ns.items = ns.items + [guest] -%}
             {%- endif -%}
+            {%- set safe_extra_badges = (
+              extra_badge_list
+              if (extra_badge_list is iterable and extra_badge_list is not string and extra_badge_list is not mapping)
+              else []
+            ) -%}
+            {%- for extra in safe_extra_badges -%}
+              {%- if extra is mapping -%}
+                {%- set ns.items = ns.items + [extra] -%}
+              {%- elif extra is string and extra -%}
+                {%- set ns.items = ns.items + [{"type": "entity", "entity": extra}] -%}
+              {%- endif -%}
+            {%- endfor -%}
             {{ ns.items | tojson }}
         build_unit_sections:
           params:
@@ -128,6 +160,7 @@ uix_foundries:
             - show_cal
             - cal_days
             - cal_title
+            - cal_opts
           template: |-
             {%- set safe_title = view_title or "Unit" -%}
             {%- set safe_doors = unit_doors or [] -%}
@@ -243,16 +276,27 @@ uix_foundries:
               {%- set resolved_cal_title = cal_title if cal_title else (
                 safe_title ~ ' - ' ~ safe_cal_days ~ ' Day Calendar'
               ) -%}
+              {%- set default_cal_opts = {
+                "firstDayOfWeek": 1,
+                "disableCalLink": true,
+                "showProgressBar": true,
+                "showNoEventsForToday": true,
+                "hideFinishedEvents": true,
+                "showDate": true,
+                "showMonth": true,
+                "showWeekDay": true
+              } -%}
+              {%- set safe_cal_opts = cal_opts if cal_opts is mapping else {} -%}
+              {%- set base_cal_card = {
+                "type": "custom:atomic-calendar-revive",
+                "name": resolved_cal_title,
+                "entities": [resolved_cal],
+                "maxDaysToShow": safe_cal_days
+              } -%}
+              {%- set cal_card = base_cal_card | combine(default_cal_opts | combine(safe_cal_opts)) -%}
               {%- set sec_cal = {
                 "type": "grid",
-                "cards": [
-                  {
-                    "type": "custom:atomic-calendar-revive",
-                    "name": resolved_cal_title,
-                    "entities": [resolved_cal],
-                    "maxDaysToShow": safe_cal_days
-                  }
-                ]
+                "cards": [cal_card]
               } -%}
               {%- set ns.sections = ns.sections + [sec_cal] -%}
             {%- endif -%}
@@ -270,6 +314,11 @@ uix_foundries:
             - lock_hdr
             - dash_path
             - unit_path_map
+            - aqi_ent
+            - therm_ent
+            - hvac_filter_cfg
+            - waste_cfg
+            - door_ents
           template: |-
             {%- set safe_check_in_pat = check_in_pat or "sensor.*_check_in" -%}
             {%- set safe_stat_title = stat_title or "Room Status" -%}
@@ -277,6 +326,20 @@ uix_foundries:
             {%- set safe_lock_hdr = lock_hdr or "Lock States" -%}
             {%- set safe_dash_path = dash_path or "" -%}
             {%- set safe_unit_paths = unit_path_map if unit_path_map is mapping else {} -%}
+            {%- set safe_aqi = aqi_ent or "" -%}
+            {%- set safe_therm = therm_ent or "" -%}
+            {%- set safe_hvac_filter = hvac_filter_cfg if hvac_filter_cfg is mapping else {} -%}
+            {%- set safe_waste = waste_cfg if waste_cfg is mapping else {} -%}
+            {%- set safe_door_ents = (
+              door_ents
+              if (door_ents is iterable and door_ents is not string and door_ents is not mapping)
+              else []
+            ) -%}
+            {%- set safe_lock_ents = (
+              lock_ents
+              if (lock_ents is iterable and lock_ents is not string and lock_ents is not mapping)
+              else []
+            ) -%}
             {%- set ns = namespace(sections=[], sec1_cards=[], sec3_cards=[], excl=[]) -%}
             {%- if inc_batteries -%}
               {%- for pat in (bat_excl or []) -%}
@@ -340,6 +403,16 @@ uix_foundries:
               } -%}
               {%- set ns.sec1_cards = ns.sec1_cards + [bat_card] -%}
             {%- endif -%}
+            {%- if safe_hvac_filter.get("enabled") or (
+              safe_hvac_filter.get("entity") and safe_hvac_filter.get("enabled", true)
+            ) -%}
+              {%- set hvac_filter_card = {
+                "type": "custom:uix-forge",
+                "foundry": "hvac_filter_card",
+                "forge": {"billets": safe_hvac_filter}
+              } -%}
+              {%- set ns.sec1_cards = ns.sec1_cards + [hvac_filter_card] -%}
+            {%- endif -%}
             {%- set guest_card = {
               "type": "custom:uix-forge",
               "foundry": "auto-guest_card",
@@ -353,13 +426,30 @@ uix_foundries:
               }
             } -%}
             {%- set ns.sec1_cards = ns.sec1_cards + [guest_card] -%}
+            {%- if safe_waste.get("enabled") or (
+              safe_waste.get("garbage_entity") and safe_waste.get("enabled", true)
+            ) -%}
+              {%- set waste_card = {
+                "type": "custom:uix-forge",
+                "foundry": "waste_collection_card",
+                "forge": {"billets": safe_waste}
+              } -%}
+              {%- set ns.sec1_cards = ns.sec1_cards + [waste_card] -%}
+            {%- endif -%}
             {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec1_cards}] -%}
-            {%- if lock_ents -%}
+            {%- if safe_door_ents | length > 0 -%}
               {%- set lock_card = {
                 "type": "entities",
                 "title": safe_lock_hdr,
                 "state_color": true,
-                "entities": lock_ents
+                "entities": safe_door_ents
+              } -%}
+            {%- elif safe_lock_ents | length > 0 -%}
+              {%- set lock_card = {
+                "type": "entities",
+                "title": safe_lock_hdr,
+                "state_color": true,
+                "entities": safe_lock_ents
               } -%}
             {%- else -%}
               {%- set lock_card = {
@@ -392,9 +482,35 @@ uix_foundries:
               {%- set ns.sec3_cards = ns.sec3_cards + [{"type": "custom:horizon-card"}] -%}
             {%- endif -%}
             {%- if weather_ent -%}
-              {%- set ns.sec3_cards = ns.sec3_cards + [
-                {"type": "custom:clock-weather-card", "entity": weather_ent}
-              ] -%}
+              {%- if safe_aqi -%}
+                {%- set weather_card = {
+                  "type": "custom:clock-weather-card",
+                  "entity": weather_ent,
+                  "aqi_sensor": safe_aqi
+                } -%}
+              {%- else -%}
+                {%- set weather_card = {
+                  "type": "custom:clock-weather-card",
+                  "entity": weather_ent
+                } -%}
+              {%- endif -%}
+              {%- set ns.sec3_cards = ns.sec3_cards + [weather_card] -%}
+            {%- endif -%}
+            {%- if safe_aqi -%}
+              {%- set aqi_card = {
+                "type": "custom:uix-forge",
+                "foundry": "aqi_gauge_card",
+                "entity": safe_aqi
+              } -%}
+              {%- set ns.sec3_cards = ns.sec3_cards + [aqi_card] -%}
+            {%- endif -%}
+            {%- if safe_therm -%}
+              {%- set therm_card = {
+                "type": "thermostat",
+                "entity": safe_therm,
+                "features": [{"type": "climate-hvac-modes"}]
+              } -%}
+              {%- set ns.sec3_cards = ns.sec3_cards + [therm_card] -%}
             {%- endif -%}
             {%- if ns.sec3_cards -%}
               {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec3_cards}] -%}
@@ -423,9 +539,11 @@ uix_foundries:
         event_1_pin_entity: ""
         locks: []
         batteries: []
+        extra_badges: []
         show_calendar: false
         calendar_days: 45
         calendar_title: ""
+        calendar_options: {}
     element:
       type: sections
       max_columns: 4
@@ -436,7 +554,7 @@ uix_foundries:
         {{ path or ((check_in_entity | regex_replace('^sensor\.', ''))
         if check_in_entity else (title | slugify)) }}
       badges: |
-        {{ build_unit_badges(locks, batteries, check_in_entity) }}
+        {{ build_unit_badges(locks, batteries, check_in_entity, extra_badges) }}
       sections: |
         {{ build_unit_sections(
           title,
@@ -452,7 +570,8 @@ uix_foundries:
           event_1_pin_entity,
           show_calendar,
           calendar_days,
-          calendar_title
+          calendar_title,
+          calendar_options
         ) }}
 
   # Property overview view
@@ -467,10 +586,15 @@ uix_foundries:
         dashboard_path: ""
         unit_paths: {}
         weather_entity: ""
+        aqi_entity: ""
+        thermostat_entity: ""
         show_horizon: true
         show_batteries: true
         battery_threshold: 50
         battery_exclude: []
+        hvac_filter: {}
+        waste: {}
+        door_entities: []
         lock_entities: []
         lock_title: Lock States
     element:
@@ -489,10 +613,15 @@ uix_foundries:
           lock_entities,
           lock_title,
           dashboard_path,
-          unit_paths
+          unit_paths,
+          aqi_entity,
+          thermostat_entity,
+          hvac_filter,
+          waste,
+          door_entities
         ) }}
 
-  # Full rental property dashboard (overview + unit subviews)
+  # Full rental property dashboard (overview + unit subviews + optional area views)
   rental_property_dashboard:
     foundry: rental_macro_manager
     forge:
@@ -503,7 +632,11 @@ uix_foundries:
         primary_door: ""
         show_calendar: false
         calendar_days: 45
+        calendar_options: {}
         units: []
+        entry: {}
+        outside: {}
+        garage: {}
       macros:
         build_dashboard_views:
           params:
@@ -513,9 +646,14 @@ uix_foundries:
             - def_show_cal
             - def_cal_days
             - unit_list
+            - def_cal_opts
+            - entry_cfg
+            - outside_cfg
+            - garage_cfg
           template: |-
             {%- set ov = ov_cfg or {} -%}
             {%- set safe_def_cal_days = def_cal_days if def_cal_days is not none else 45 -%}
+            {%- set safe_def_cal_opts = def_cal_opts if def_cal_opts is mapping else {} -%}
             {%- set prep_ns = namespace(
               used_paths=[],
               unit_paths=[],
@@ -562,7 +700,12 @@ uix_foundries:
               ov.get("lock_entities") or [],
               ov.get("lock_title") or "Lock States",
               ov.get("dashboard_path") or "",
-              resolved_unit_paths
+              resolved_unit_paths,
+              ov.get("aqi_entity") or "",
+              ov.get("thermostat_entity") or "",
+              ov.get("hvac_filter") if ov.get("hvac_filter") is mapping else {},
+              ov.get("waste") if ov.get("waste") is mapping else {},
+              ov.get("door_entities") or []
             ) | from_json -%}
             {%- set ov_view = {
               "type": "sections",
@@ -593,10 +736,16 @@ uix_foundries:
                   {%- endif -%}
                 {%- endfor -%}
               {%- endif -%}
+              {%- set u_cal_opts = (
+                safe_def_cal_opts | combine(
+                  unit.get("calendar_options") if unit.get("calendar_options") is mapping else {}
+                )
+              ) -%}
               {%- set u_badges = build_unit_badges(
                 unit.get("locks") or [],
                 unit.get("batteries") or [],
-                u_check_in
+                u_check_in,
+                unit.get("extra_badges") or []
               ) | from_json -%}
               {%- set u_sections = build_unit_sections(
                 u_title,
@@ -612,7 +761,8 @@ uix_foundries:
                 unit.get("event_1_pin_entity") or "",
                 unit.get("show_calendar") if unit.get("show_calendar") is not none else def_show_cal,
                 unit.get("calendar_days") if unit.get("calendar_days") is not none else safe_def_cal_days,
-                unit.get("calendar_title") or ""
+                unit.get("calendar_title") or "",
+                u_cal_opts
               ) | from_json -%}
               {%- if u_icon -%}
                 {%- set u_view = {
@@ -638,6 +788,243 @@ uix_foundries:
               {%- endif -%}
               {%- set ns.views = ns.views + [u_view] -%}
             {%- endfor -%}
+            {%- if entry_cfg is mapping and (entry_cfg | length) > 0 and entry_cfg.get("enabled", true) -%}
+              {%- set e_title = entry_cfg.get("title") or "Entry" -%}
+              {%- set e_path = entry_cfg.get("path") or "entry" -%}
+              {%- set e_icon = entry_cfg.get("icon") or "mdi:chandelier" -%}
+              {%- set e_card_title = entry_cfg.get("card_title") or e_title -%}
+              {%- set e_ents = entry_cfg.get("entities") -%}
+              {%- set safe_e_ents = (
+                e_ents
+                if (e_ents is iterable and e_ents is not string and e_ents is not mapping)
+                else []
+              ) -%}
+              {%- set e_therm = entry_cfg.get("thermostat_entity") or "" -%}
+              {%- set e_extra = entry_cfg.get("extra_cards") -%}
+              {%- set safe_e_extra = (
+                e_extra
+                if (e_extra is iterable and e_extra is not string and e_extra is not mapping)
+                else []
+              ) -%}
+              {%- set e_ns = namespace(sections=[]) -%}
+              {%- if safe_e_ents | length > 0 -%}
+                {%- set e_ents_card = {
+                  "type": "entities",
+                  "title": e_card_title,
+                  "state_color": true,
+                  "entities": safe_e_ents
+                } -%}
+                {%- set e_ns.sections = e_ns.sections + [{"type": "grid", "cards": [e_ents_card]}] -%}
+              {%- endif -%}
+              {%- if e_therm -%}
+                {%- set e_therm_card = {
+                  "type": "thermostat",
+                  "entity": e_therm,
+                  "features": [{"type": "climate-hvac-modes"}]
+                } -%}
+                {%- set e_ns.sections = e_ns.sections + [{"type": "grid", "cards": [e_therm_card]}] -%}
+              {%- endif -%}
+              {%- if safe_e_extra | length > 0 -%}
+                {%- set e_ns.sections = e_ns.sections + [{"type": "grid", "cards": safe_e_extra}] -%}
+              {%- endif -%}
+              {%- set entry_view_obj = {
+                "type": "sections",
+                "max_columns": 4,
+                "title": e_title,
+                "icon": e_icon,
+                "path": e_path,
+                "sections": e_ns.sections
+              } -%}
+              {%- set ns.views = ns.views + [entry_view_obj] -%}
+            {%- endif -%}
+            {%- if outside_cfg is mapping and (outside_cfg | length) > 0 and outside_cfg.get("enabled", true) -%}
+              {%- set o_title = outside_cfg.get("title") or "Outside" -%}
+              {%- set o_path = outside_cfg.get("path") or "outside" -%}
+              {%- set o_icon = outside_cfg.get("icon") or "mdi:flower" -%}
+              {%- set o_weather = outside_cfg.get("weather_entity") or "" -%}
+              {%- set o_aqi = outside_cfg.get("aqi_entity") or "" -%}
+              {%- set o_os = outside_cfg.get("opensprinkler_device") or "" -%}
+              {%- set o_lights = outside_cfg.get("lights") -%}
+              {%- set safe_o_lights = (
+                o_lights
+                if (o_lights is iterable and o_lights is not string and o_lights is not mapping)
+                else []
+              ) -%}
+              {%- set o_extra = outside_cfg.get("extra_cards") -%}
+              {%- set safe_o_extra = (
+                o_extra
+                if (o_extra is iterable and o_extra is not string and o_extra is not mapping)
+                else []
+              ) -%}
+              {%- set o_ns = namespace(sections=[], env_cards=[]) -%}
+              {%- if o_weather -%}
+                {%- if o_aqi -%}
+                  {%- set o_weather_card = {
+                    "type": "custom:clock-weather-card",
+                    "entity": o_weather,
+                    "aqi_sensor": o_aqi
+                  } -%}
+                {%- else -%}
+                  {%- set o_weather_card = {
+                    "type": "custom:clock-weather-card",
+                    "entity": o_weather
+                  } -%}
+                {%- endif -%}
+                {%- set o_ns.env_cards = o_ns.env_cards + [o_weather_card] -%}
+              {%- endif -%}
+              {%- if o_aqi -%}
+                {%- set o_aqi_card = {
+                  "type": "custom:uix-forge",
+                  "foundry": "aqi_gauge_card",
+                  "entity": o_aqi
+                } -%}
+                {%- set o_ns.env_cards = o_ns.env_cards + [o_aqi_card] -%}
+              {%- endif -%}
+              {%- if o_ns.env_cards | length > 0 -%}
+                {%- set o_ns.sections = o_ns.sections + [{"type": "grid", "cards": o_ns.env_cards}] -%}
+              {%- endif -%}
+              {%- if o_os -%}
+                {%- set o_os_card = {
+                  "type": "custom:opensprinkler-card",
+                  "device": o_os
+                } -%}
+                {%- set o_ns.sections = o_ns.sections + [{"type": "grid", "cards": [o_os_card]}] -%}
+              {%- endif -%}
+              {%- if safe_o_lights | length > 0 -%}
+                {%- set o_lights_card = {
+                  "type": "entities",
+                  "state_color": true,
+                  "entities": safe_o_lights
+                } -%}
+                {%- set o_ns.sections = o_ns.sections + [{"type": "grid", "cards": [o_lights_card]}] -%}
+              {%- endif -%}
+              {%- if safe_o_extra | length > 0 -%}
+                {%- set o_ns.sections = o_ns.sections + [{"type": "grid", "cards": safe_o_extra}] -%}
+              {%- endif -%}
+              {%- set outside_view_obj = {
+                "type": "sections",
+                "max_columns": 4,
+                "title": o_title,
+                "icon": o_icon,
+                "path": o_path,
+                "sections": o_ns.sections
+              } -%}
+              {%- set ns.views = ns.views + [outside_view_obj] -%}
+            {%- endif -%}
+            {%- if garage_cfg is mapping and (garage_cfg | length) > 0 and garage_cfg.get("enabled", true) -%}
+              {%- set g_title = garage_cfg.get("title") or "Garage" -%}
+              {%- set g_path = garage_cfg.get("path") or "garage" -%}
+              {%- set g_icon = garage_cfg.get("icon") or "mdi:garage-variant" -%}
+              {%- set g_hvac_pat = garage_cfg.get("hvac_pattern") or "/HVAC/" -%}
+              {%- set g_show_reset = (
+                (garage_cfg.get("show_hvac_reset") | bool)
+                if garage_cfg.get("show_hvac_reset") is not none else true
+              ) -%}
+              {%- set g_reset_script = garage_cfg.get("hvac_reset_script") or "script.status_hvac_filter_changed" -%}
+              {%- set g_reset_name = garage_cfg.get("hvac_reset_name") or "Reset HVAC Air Filter" -%}
+              {%- set g_show_doors = (
+                (garage_cfg.get("show_garage_doors") | bool)
+                if garage_cfg.get("show_garage_doors") is not none else false
+              ) -%}
+              {%- set g_bay_pat = garage_cfg.get("bay_pattern") or "/Bay/" -%}
+              {%- set g_extra_ents = garage_cfg.get("extra_entities") -%}
+              {%- set safe_g_extra_ents = (
+                g_extra_ents
+                if (g_extra_ents is iterable and g_extra_ents is not string and g_extra_ents is not mapping)
+                else []
+              ) -%}
+              {%- set g_extra_crds = garage_cfg.get("extra_cards") -%}
+              {%- set safe_g_extra_crds = (
+                g_extra_crds
+                if (g_extra_crds is iterable and g_extra_crds is not string and g_extra_crds is not mapping)
+                else []
+              ) -%}
+              {%- set g_hvac_card = {
+                "type": "custom:uix-forge",
+                "forge": {
+                  "mold": "card",
+                  "sparks": [
+                    {
+                      "type": "entities",
+                      "path": "/entities",
+                      "filter": {
+                        "include": [{"name": g_hvac_pat}],
+                        "exclude": [{"domain": "script"}, {"domain": "automation"}]
+                      },
+                      "sort": {"numeric": false, "method": "friendly_name"}
+                    }
+                  ]
+                },
+                "element": {
+                  "type": "entities",
+                  "title": "HVAC",
+                  "entities": []
+                }
+              } -%}
+              {%- set g_hvac_ns = namespace(cards=[g_hvac_card]) -%}
+              {%- if g_show_reset and g_reset_script -%}
+                {%- set g_reset_btn = {
+                  "type": "button",
+                  "show_name": true,
+                  "show_icon": true,
+                  "icon": "mdi:air-filter",
+                  "name": g_reset_name,
+                  "tap_action": {
+                    "action": "perform-action",
+                    "perform_action": g_reset_script,
+                    "target": {}
+                  }
+                } -%}
+                {%- set g_hvac_ns.cards = g_hvac_ns.cards + [g_reset_btn] -%}
+              {%- endif -%}
+              {%- set g_ns = namespace(sections=[{"type": "grid", "cards": g_hvac_ns.cards}]) -%}
+              {%- if g_show_doors -%}
+                {%- set g_bay_card = {
+                  "type": "custom:uix-forge",
+                  "forge": {
+                    "mold": "card",
+                    "sparks": [
+                      {
+                        "type": "entities",
+                        "path": "/entities",
+                        "filter": {
+                          "include": [{"name": g_bay_pat}],
+                          "exclude": [{"domain": "script"}, {"domain": "automation"}]
+                        },
+                        "sort": {"numeric": false, "method": "friendly_name"}
+                      }
+                    ]
+                  },
+                  "element": {
+                    "type": "entities",
+                    "title": "Garage Door",
+                    "state_color": true,
+                    "entities": []
+                  }
+                } -%}
+                {%- set g_ns.sections = g_ns.sections + [{"type": "grid", "cards": [g_bay_card]}] -%}
+              {%- endif -%}
+              {%- if safe_g_extra_ents | length > 0 -%}
+                {%- set g_extra_ent_card = {
+                  "type": "entities",
+                  "state_color": true,
+                  "entities": safe_g_extra_ents
+                } -%}
+                {%- set g_ns.sections = g_ns.sections + [{"type": "grid", "cards": [g_extra_ent_card]}] -%}
+              {%- endif -%}
+              {%- if safe_g_extra_crds | length > 0 -%}
+                {%- set g_ns.sections = g_ns.sections + [{"type": "grid", "cards": safe_g_extra_crds}] -%}
+              {%- endif -%}
+              {%- set garage_view_obj = {
+                "type": "sections",
+                "max_columns": 4,
+                "title": g_title,
+                "icon": g_icon,
+                "path": g_path,
+                "sections": g_ns.sections
+              } -%}
+              {%- set ns.views = ns.views + [garage_view_obj] -%}
+            {%- endif -%}
             {{ ns.views | tojson }}
     element:
       views: |
@@ -647,5 +1034,9 @@ uix_foundries:
           primary_door,
           show_calendar,
           calendar_days,
-          units
+          units,
+          calendar_options,
+          entry,
+          outside,
+          garage
         ) }}
