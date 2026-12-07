@@ -506,6 +506,20 @@ uix_foundries:
                 } -%}
               {%- endif -%}
             {%- endif -%}
+            {%- if safe_aqi -%}
+              {%- set aqi_card = {
+                "type": "custom:uix-forge",
+                "foundry": "aqi_gauge_card",
+                "entity": safe_aqi
+              } -%}
+            {%- endif -%}
+            {%- if safe_therm -%}
+              {%- set therm_card = {
+                "type": "thermostat",
+                "entity": safe_therm,
+                "features": [{"type": "climate-hvac-modes"}]
+              } -%}
+            {%- endif -%}
             {%- if is_house -%}
               {%- if waste_enabled -%}
                 {%- set ns.sec1_cards = ns.sec1_cards + [waste_card] -%}
@@ -527,11 +541,6 @@ uix_foundries:
                 {%- set ns.sec2_cards = ns.sec2_cards + [{"type": "custom:horizon-card"}] -%}
               {%- endif -%}
               {%- if safe_aqi -%}
-                {%- set aqi_card = {
-                  "type": "custom:uix-forge",
-                  "foundry": "aqi_gauge_card",
-                  "entity": safe_aqi
-                } -%}
                 {%- set ns.sec2_cards = ns.sec2_cards + [aqi_card] -%}
               {%- endif -%}
               {%- if ns.sec2_cards -%}
@@ -541,11 +550,6 @@ uix_foundries:
                 {%- set ns.sec3_cards = ns.sec3_cards + [weather_card] -%}
               {%- endif -%}
               {%- if safe_therm -%}
-                {%- set therm_card = {
-                  "type": "thermostat",
-                  "entity": safe_therm,
-                  "features": [{"type": "climate-hvac-modes"}]
-                } -%}
                 {%- set ns.sec3_cards = ns.sec3_cards + [therm_card] -%}
               {%- endif -%}
               {%- if ns.sec3_cards -%}
@@ -555,7 +559,13 @@ uix_foundries:
               {%- if inc_batteries -%}
                 {%- set ns.sec1_cards = ns.sec1_cards + [bat_card] -%}
               {%- endif -%}
+              {%- if hvac_enabled -%}
+                {%- set ns.sec1_cards = ns.sec1_cards + [hvac_filter_card] -%}
+              {%- endif -%}
               {%- set ns.sec1_cards = ns.sec1_cards + [guest_card] -%}
+              {%- if waste_enabled -%}
+                {%- set ns.sec1_cards = ns.sec1_cards + [waste_card] -%}
+              {%- endif -%}
               {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec1_cards}] -%}
               {%- set ns.sections = ns.sections + [{"type": "grid", "cards": [lock_card]}] -%}
               {%- if inc_horizon -%}
@@ -563,6 +573,12 @@ uix_foundries:
               {%- endif -%}
               {%- if weather_ent -%}
                 {%- set ns.sec3_cards = ns.sec3_cards + [weather_card] -%}
+              {%- endif -%}
+              {%- if safe_aqi -%}
+                {%- set ns.sec3_cards = ns.sec3_cards + [aqi_card] -%}
+              {%- endif -%}
+              {%- if safe_therm -%}
+                {%- set ns.sec3_cards = ns.sec3_cards + [therm_card] -%}
               {%- endif -%}
               {%- if ns.sec3_cards -%}
                 {%- set ns.sections = ns.sections + [{"type": "grid", "cards": ns.sec3_cards}] -%}
