@@ -790,7 +790,16 @@ uix_foundries:
             {%- endfor -%}
             {%- if entry_cfg is mapping and (entry_cfg | length) > 0 and entry_cfg.get("enabled", true) -%}
               {%- set e_title = entry_cfg.get("title") or "Entry" -%}
-              {%- set e_path = entry_cfg.get("path") or "entry" -%}
+              {%- set e_base_path = entry_cfg.get("path") or "entry" -%}
+              {%- set e_uniq_ns = namespace(candidate=e_base_path, idx=2) -%}
+              {%- for _ in range(1, (prep_ns.used_paths | length) + 2) -%}
+                {%- if e_uniq_ns.candidate in prep_ns.used_paths -%}
+                  {%- set e_uniq_ns.candidate = e_base_path ~ "-" ~ e_uniq_ns.idx -%}
+                  {%- set e_uniq_ns.idx = e_uniq_ns.idx + 1 -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- set prep_ns.used_paths = prep_ns.used_paths + [e_uniq_ns.candidate] -%}
+              {%- set e_path = e_uniq_ns.candidate -%}
               {%- set e_icon = entry_cfg.get("icon") or "mdi:chandelier" -%}
               {%- set e_card_title = entry_cfg.get("card_title") or e_title -%}
               {%- set e_ents = entry_cfg.get("entities") -%}
@@ -839,7 +848,16 @@ uix_foundries:
             {%- endif -%}
             {%- if outside_cfg is mapping and (outside_cfg | length) > 0 and outside_cfg.get("enabled", true) -%}
               {%- set o_title = outside_cfg.get("title") or "Outside" -%}
-              {%- set o_path = outside_cfg.get("path") or "outside" -%}
+              {%- set o_base_path = outside_cfg.get("path") or "outside" -%}
+              {%- set o_uniq_ns = namespace(candidate=o_base_path, idx=2) -%}
+              {%- for _ in range(1, (prep_ns.used_paths | length) + 2) -%}
+                {%- if o_uniq_ns.candidate in prep_ns.used_paths -%}
+                  {%- set o_uniq_ns.candidate = o_base_path ~ "-" ~ o_uniq_ns.idx -%}
+                  {%- set o_uniq_ns.idx = o_uniq_ns.idx + 1 -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- set prep_ns.used_paths = prep_ns.used_paths + [o_uniq_ns.candidate] -%}
+              {%- set o_path = o_uniq_ns.candidate -%}
               {%- set o_icon = outside_cfg.get("icon") or "mdi:flower" -%}
               {%- set o_weather = outside_cfg.get("weather_entity") or "" -%}
               {%- set o_aqi = outside_cfg.get("aqi_entity") or "" -%}
@@ -913,7 +931,16 @@ uix_foundries:
             {%- endif -%}
             {%- if garage_cfg is mapping and (garage_cfg | length) > 0 and garage_cfg.get("enabled", true) -%}
               {%- set g_title = garage_cfg.get("title") or "Garage" -%}
-              {%- set g_path = garage_cfg.get("path") or "garage" -%}
+              {%- set g_base_path = garage_cfg.get("path") or "garage" -%}
+              {%- set g_uniq_ns = namespace(candidate=g_base_path, idx=2) -%}
+              {%- for _ in range(1, (prep_ns.used_paths | length) + 2) -%}
+                {%- if g_uniq_ns.candidate in prep_ns.used_paths -%}
+                  {%- set g_uniq_ns.candidate = g_base_path ~ "-" ~ g_uniq_ns.idx -%}
+                  {%- set g_uniq_ns.idx = g_uniq_ns.idx + 1 -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- set prep_ns.used_paths = prep_ns.used_paths + [g_uniq_ns.candidate] -%}
+              {%- set g_path = g_uniq_ns.candidate -%}
               {%- set g_icon = garage_cfg.get("icon") or "mdi:garage-variant" -%}
               {%- set g_hvac_pat = garage_cfg.get("hvac_pattern") or "/HVAC/" -%}
               {%- set g_show_reset = (
