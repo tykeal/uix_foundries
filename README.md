@@ -11,7 +11,7 @@ Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) found
 
 1. Copy or mount the `uix_foundries/*.yaml` files into your Home Assistant configuration directory (for example, `/config/uix_foundries/`).
 2. In Home Assistant, open **Settings → Devices & Services → UI eXtension → Configure → Manage foundry files**.
-3. Register `guest_management.yaml`, `rental_dashboard.yaml`, and `property_cards.yaml`. Register `guest_management.yaml` alongside `rental_dashboard.yaml` because `rental_dashboard.yaml` builds on the macros, cards, and badges defined in `guest_management.yaml`. `property_cards.yaml` is standalone and has no dependency on the other foundry files.
+3. Register `guest_management.yaml`, `rental_dashboard.yaml`, `property_cards.yaml`, and `property_views.yaml`. Register `guest_management.yaml` alongside `rental_dashboard.yaml` because `rental_dashboard.yaml` builds on the macros, cards, and badges defined in `guest_management.yaml`. `property_cards.yaml` has no dependency on the other foundry files. `property_views.yaml` is standalone unless `outside_view` sets `aqi_entity`, which requires registering `property_cards.yaml` for `aqi_gauge_card`.
 
 ## Requirements
 
@@ -32,6 +32,7 @@ Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) found
 - `custom:clock-weather-card`
 - `custom:atomic-calendar-revive` *(optional, used when `show_calendar` is `true`)*
 - `custom:button-card` *(optional, used by `waste_collection_card`)*
+- `custom:opensprinkler-card` *(optional, used when `outside_view` configures `opensprinkler_device`)*
 - `browser_mod` *(used for the Keymaster PIN popup)*
 
 ## Foundries Overview
@@ -135,6 +136,43 @@ Reusable [UI eXtension (UIX)](https://github.com/Lint-Free-Technology/uix) found
   - `yard_debris_entity` (default: `""`): Optional yard debris or compost countdown sensor.
   - `calendar_entity` (default: `calendar.waste_connections`): Calendar entity providing the next pickup `start_time`.
   - `days_threshold` (default: `8`): Display stream buttons when days left is below this value.
+
+### `uix_foundries/property_views.yaml`
+
+| Foundry | Mold | Purpose |
+| --- | --- | --- |
+| `property_views_macro_manager` | — | Shared Jinja2 macros (`build_garage_sections`, `build_outside_sections`, `build_entry_sections`). |
+| `garage_hvac_view` | `strategy` | Sections view (`type: sections`, `max_columns: 4`) for HVAC entities, filter reset, and optional garage bays. |
+| `outside_view` | `strategy` | Sections view (`type: sections`, `max_columns: 4`) for weather, AQI gauge, OpenSprinkler, and exterior lights. |
+| `entry_view` | `strategy` | Sections view (`type: sections`, `max_columns: 4`) for entryway entities and an optional thermostat card. |
+
+> **Note:** When using any of these view strategies as a standalone view entry, Home Assistant reads `path`, `title`, and `icon` from the outer view entry alongside `strategy:`. Set them on the outer view configuration as well.
+
+**Key billets:**
+
+- `garage_hvac_view`:
+  - `title` (default: `Garage`), `icon` (default: `mdi:garage-variant`), `path` (default: `garage`): View metadata.
+  - `hvac_pattern` (default: `/HVAC/`): Entity name regex or glob for the HVAC `entities` spark.
+  - `show_hvac_reset` (default: `true`): Include the HVAC air filter reset button.
+  - `hvac_reset_script` (default: `script.status_hvac_filter_changed`): Script action invoked on button tap.
+  - `hvac_reset_name` (default: `Reset HVAC Air Filter`): Reset button label.
+  - `show_garage_doors` (default: `false`): Include a Garage Door `entities` spark section.
+  - `bay_pattern` (default: `/Bay/`): Entity name regex or glob for the Garage Door spark.
+  - `extra_entities` (default: `[]`): Optional entity list rendered in an extra `entities` card.
+  - `extra_cards` (default: `[]`): Optional card configs appended as an extra section.
+- `outside_view`:
+  - `title` (default: `Outside`), `icon` (default: `mdi:flower`), `path` (default: `outside`): View metadata.
+  - `weather_entity` (default: `""`): Weather entity ID for `clock-weather-card`.
+  - `aqi_entity` (default: `""`): AQI sensor entity ID for `clock-weather-card` and `aqi_gauge_card`.
+  - `opensprinkler_device` (default: `""`): OpenSprinkler device ID for `custom:opensprinkler-card`.
+  - `lights` (default: `[]`): Exterior light or switch entity list rendered with `state_color: true`.
+  - `extra_cards` (default: `[]`): Optional card configs appended as an extra section.
+- `entry_view`:
+  - `title` (default: `Entry`), `icon` (default: `mdi:chandelier`), `path` (default: `entry`): View metadata.
+  - `card_title` (default: `""`): Entities card title override (defaults to `title`).
+  - `entities` (default: `[]`): Entryway entity IDs or entity row configs rendered with `state_color: true`.
+  - `thermostat_entity` (default: `""`): Optional climate entity ID for a `thermostat` card with `climate-hvac-modes`.
+  - `extra_cards` (default: `[]`): Optional card configs appended as an extra section.
 
 ## Usage Examples
 
@@ -255,6 +293,54 @@ Render an EPA AQI gauge card, a conditional HVAC filter reminder, and a waste co
       yard_debris_entity: sensor.7925_yard_debris_collection
       calendar_entity: calendar.7925_waste_collection
       days_threshold: 7
+```
+
+### 5. Property Area Views (`property_views.yaml`)
+
+Add `garage_hvac_view`, `outside_view`, and `entry_view` entries to a Lovelace dashboard:
+
+```yaml
+views:
+  - path: garage
+    title: Garage
+    icon: mdi:garage-variant
+    strategy:
+      type: custom:uix-forge
+      foundry: garage_hvac_view
+      forge:
+        mold: strategy
+        billets:
+          show_garage_doors: true
+
+  - path: outside
+    title: Outside
+    icon: mdi:flower
+    strategy:
+      type: custom:uix-forge
+      foundry: outside_view
+      forge:
+        mold: strategy
+        billets:
+          weather_entity: weather.openweathermap
+          aqi_entity: sensor.airnow_aqi
+          opensprinkler_device: 868140ff035bbbba89669b4f84864210
+          lights:
+            - light.front_lights
+
+  - path: entry
+    title: Entry
+    icon: mdi:chandelier
+    strategy:
+      type: custom:uix-forge
+      foundry: entry_view
+      forge:
+        mold: strategy
+        billets:
+          entities:
+            - binary_sensor.front_door_sensor_contact
+            - light.entryway_lights
+            - lock.front_door
+          thermostat_entity: climate.thermostat
 ```
 
 ## License
