@@ -142,10 +142,24 @@ uix_foundries:
             cards: |-
               {%- set below_val = days_threshold | int(8) -%}
               {%- set above_val = below_val - 1 -%}
+              {%- set stream_ns = namespace(entities=[]) -%}
+              {%- for ent in [garbage_entity, recycling_entity, yard_debris_entity] -%}
+                {%- if ent -%}
+                  {%- set stream_ns.entities = stream_ns.entities + [ent] -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- set min_days_expr =
+                "(() => { const vals = " ~ (stream_ns.entities | tojson)
+                ~ ".map((e) => states[e]?.state)"
+                ~ ".filter((s) => s !== undefined && s !== null && s !== '' && Number.isFinite(Number(s)))"
+                ~ ".map((s) => Number(s));"
+                ~ " return vals.length ? Math.min(...vals) : NaN; })()"
+              -%}
               {%- set state_js =
                 "[[[\n"
-                ~ "  if (states['" ~ garbage_entity ~ "']?.state == 0) return 'TODAY';\n"
-                ~ "  if (states['" ~ garbage_entity ~ "']?.state == 1) return 'TOMORROW';\n"
+                ~ "  const minDays = " ~ min_days_expr ~ ";\n"
+                ~ "  if (minDays === 0) return 'TODAY';\n"
+                ~ "  if (minDays === 1) return 'TOMORROW';\n"
                 ~ "  const raw = states['" ~ calendar_entity ~ "']?.attributes?.start_time;\n"
                 ~ "  if (!raw) return '';\n"
                 ~ "  const myDate = new Date(raw);\n"
@@ -175,12 +189,12 @@ uix_foundries:
                 "state": [
                   {
                     "operator": "template",
-                    "value": "[[[ return states['" ~ garbage_entity ~ "']?.state == 0; ]]]",
+                    "value": "[[[ return " ~ min_days_expr ~ " === 0; ]]]",
                     "styles": {"icon": [{"color": "red"}]}
                   },
                   {
                     "operator": "template",
-                    "value": "[[[ return states['" ~ garbage_entity ~ "']?.state == 1; ]]]",
+                    "value": "[[[ return " ~ min_days_expr ~ " === 1; ]]]",
                     "styles": {"icon": [{"color": "orange"}]}
                   }
                 ]
