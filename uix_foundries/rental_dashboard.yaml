@@ -60,6 +60,7 @@
 #     - calendar_days: Days to show in calendar card (default: 45)
 #     - calendar_title: Calendar card title (default: '')
 #     - calendar_options: Dict of atomic-calendar-revive options merged over defaults (default: {})
+#     - thermostat_entity: Optional climate entity ID for thermostat card (default: '')
 #   rental_overview_view:
 #     - title: View title (default: Property Overview)
 #     - layout: Overview section layout ('': auto, 'house', 'building') (default: '')
@@ -164,6 +165,7 @@ uix_foundries:
             - cal_days
             - cal_title
             - cal_opts
+            - therm_ent
           template: |-
             {%- set safe_title = view_title or "Unit" -%}
             {%- set safe_doors = unit_doors or [] -%}
@@ -302,6 +304,20 @@ uix_foundries:
                 "cards": [cal_card]
               } -%}
               {%- set ns.sections = ns.sections + [sec_cal] -%}
+            {%- endif -%}
+            {%- set safe_therm = (therm_ent or "") | trim -%}
+            {%- if safe_therm -%}
+              {%- set sec_therm = {
+                "type": "grid",
+                "cards": [
+                  {
+                    "type": "thermostat",
+                    "entity": safe_therm,
+                    "features": [{"type": "climate-hvac-modes"}]
+                  }
+                ]
+              } -%}
+              {%- set ns.sections = ns.sections + [sec_therm] -%}
             {%- endif -%}
             {{ ns.sections | tojson }}
         build_overview_sections:
@@ -613,6 +629,7 @@ uix_foundries:
         calendar_days: 45
         calendar_title: ""
         calendar_options: {}
+        thermostat_entity: ""
     element:
       type: sections
       max_columns: 4
@@ -640,7 +657,8 @@ uix_foundries:
           show_calendar,
           calendar_days,
           calendar_title,
-          calendar_options
+          calendar_options,
+          thermostat_entity
         ) }}
 
   # Property overview view
@@ -834,7 +852,8 @@ uix_foundries:
                 unit.get("show_calendar") if unit.get("show_calendar") is not none else def_show_cal,
                 unit.get("calendar_days") if unit.get("calendar_days") is not none else safe_def_cal_days,
                 unit.get("calendar_title") or "",
-                u_cal_opts
+                u_cal_opts,
+                unit.get("thermostat_entity") or ""
               ) | from_json -%}
               {%- if u_icon -%}
                 {%- set u_view = {
